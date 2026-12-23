@@ -1,0 +1,104 @@
+-- name: ReportBillDailyTotals :many
+SELECT
+    to_char(COALESCE(b.closed_at, b.updated_at, b.created_at) AT TIME ZONE sqlc.arg(timezone)::text, 'YYYY-MM-DD')::text AS local_date,
+    COALESCE(SUM(b.subtotal_cents), 0)::bigint AS gross_sales_cents,
+    COALESCE(SUM(b.discount_cents), 0)::bigint AS discount_cents,
+    COALESCE(SUM(b.total_cents), 0)::bigint AS net_sales_cents,
+    COALESCE(SUM(b.vat_cents), 0)::bigint AS vat_cents,
+    COUNT(*)::bigint AS paid_bills
+FROM bills b
+WHERE b.restaurant_id = sqlc.arg(restaurant_id)
+  AND b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= sqlc.arg(range_start)
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < sqlc.arg(range_end)
+GROUP BY 1
+ORDER BY 1;
+
+-- name: ReportPaymentDailyByMethod :many
+SELECT
+    to_char(COALESCE(b.closed_at, b.updated_at, b.created_at) AT TIME ZONE sqlc.arg(timezone)::text, 'YYYY-MM-DD')::text AS local_date,
+    p.method AS method,
+    COALESCE(SUM(p.amount_cents), 0)::bigint AS payments_cents
+FROM payments p
+JOIN bills b ON b.id = p.bill_id
+WHERE p.restaurant_id = sqlc.arg(restaurant_id)
+  AND b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= sqlc.arg(range_start)
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < sqlc.arg(range_end)
+GROUP BY 1, 2
+ORDER BY 1, 2;
+
+-- name: ReportRefundDailyByMethod :many
+SELECT
+    to_char(rf.created_at AT TIME ZONE sqlc.arg(timezone)::text, 'YYYY-MM-DD')::text AS local_date,
+    p.method AS method,
+    COALESCE(SUM(rf.amount_cents), 0)::bigint AS refunds_cents
+FROM refunds rf
+JOIN payments p ON p.id = rf.payment_id
+JOIN bills b ON b.id = rf.bill_id
+WHERE rf.restaurant_id = sqlc.arg(restaurant_id)
+  AND b.status IN ('paid', 'closed')
+  AND rf.created_at >= sqlc.arg(range_start)
+  AND rf.created_at < sqlc.arg(range_end)
+GROUP BY 1, 2
+ORDER BY 1, 2;
+
+-- name: ReportSettledBillItems :many
+SELECT
+    b.id AS bill_id,
+    b.total_cents AS bill_total_cents,
+    bi.vat_rate_bps AS vat_rate_bps,
+    bi.line_total_cents AS line_total_cents
+FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+WHERE b.restaurant_id = sqlc.arg(restaurant_id)
+  AND b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= sqlc.arg(range_start)
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < sqlc.arg(range_end)
+ORDER BY b.id, bi.id;
+
+-- name: ReportShifts :many
+SELECT
+    s.id,
+    s.restaurant_id,
+    s.status,
+    s.opened_by,
+    s.opened_at,
+    s.opening_float_cents,
+    s.counted_closing_cents,
+    s.expected_closing_cents,
+    s.difference_cents,
+    s.closed_by,
+    s.closed_at,
+    s.notes,
+    COALESCE(uo.name, '')::text AS opened_by_name,
+    COALESCE(uc.name, '')::text AS closed_by_name,
+    COALESCE((
+        SELECT SUM(p.amount_cents)
+        FROM payments p
+        JOIN bills b ON b.id = p.bill_id
+        WHERE p.shift_id = s.id AND p.method = 'cash' AND b.status IN ('paid', 'closed')
+    ), 0)::bigint AS cash_sales_cents,
+    COALESCE((
+        SELECT SUM(rf.amount_cents)
+        FROM refunds rf
+        JOIN bills b ON b.id = rf.bill_id
+        WHERE rf.shift_id = s.id AND b.status IN ('paid', 'closed')
+    ), 0)::bigint AS cash_refunds_cents,
+    COALESCE((
+        SELECT SUM(CASE WHEN cm.movement_type = 'pay_in' THEN cm.amount_cents ELSE 0 END)
+        FROM cash_movements cm
+        WHERE cm.shift_id = s.id
+    ), 0)::bigint AS pay_in_cents,
+    COALESCE((
+        SELECT SUM(CASE WHEN cm.movement_type = 'pay_out' THEN cm.amount_cents ELSE 0 END)
+        FROM cash_movements cm
+        WHERE cm.shift_id = s.id
+    ), 0)::bigint AS pay_out_cents
+FROM cash_shifts s
+LEFT JOIN users uo ON uo.id = s.opened_by
+LEFT JOIN users uc ON uc.id = s.closed_by
+WHERE s.restaurant_id = sqlc.arg(restaurant_id)
+  AND s.opened_at < sqlc.arg(range_end)
+  AND COALESCE(s.closed_at, now()) >= sqlc.arg(range_start)
+ORDER BY s.opened_at, s.id;

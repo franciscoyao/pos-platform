@@ -1,0 +1,519 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"pos-platform/backend/internal/database/sqlc"
+)
+
+type salesReportSummaryDTO struct {
+	GrossSalesCents    int64 `json:"gross_sales_cents"`
+	DiscountCents      int64 `json:"discount_cents"`
+	NetSalesCents      int64 `json:"net_sales_cents"`
+	VatCents           int64 `json:"vat_cents"`
+	PaymentsCents      int64 `json:"payments_cents"`
+	RefundsCents       int64 `json:"refunds_cents"`
+	NetReceivedCents   int64 `json:"net_received_cents"`
+	PaidBills          int64 `json:"paid_bills"`
+	AverageTicketCents int64 `json:"average_ticket_cents"`
+}
+
+type salesReportDayDTO struct {
+	Date             string `json:"date"`
+	GrossSalesCents  int64  `json:"gross_sales_cents"`
+	DiscountCents    int64  `json:"discount_cents"`
+	NetSalesCents    int64  `json:"net_sales_cents"`
+	VatCents         int64  `json:"vat_cents"`
+	PaymentsCents    int64  `json:"payments_cents"`
+	RefundsCents     int64  `json:"refunds_cents"`
+	NetReceivedCents int64  `json:"net_received_cents"`
+	PaidBills        int64  `json:"paid_bills"`
+}
+
+type salesReportRestaurantDTO struct {
+	RestaurantID       string `json:"restaurant_id"`
+	RestaurantName     string `json:"restaurant_name"`
+	Timezone           string `json:"timezone"`
+	GrossSalesCents    int64  `json:"gross_sales_cents"`
+	DiscountCents      int64  `json:"discount_cents"`
+	NetSalesCents      int64  `json:"net_sales_cents"`
+	VatCents           int64  `json:"vat_cents"`
+	PaymentsCents      int64  `json:"payments_cents"`
+	RefundsCents       int64  `json:"refunds_cents"`
+	NetReceivedCents   int64  `json:"net_received_cents"`
+	PaidBills          int64  `json:"paid_bills"`
+	AverageTicketCents int64  `json:"average_ticket_cents"`
+}
+
+type salesReportPaymentMethodDTO struct {
+	Method        string `json:"method"`
+	PaymentsCents int64  `json:"payments_cents"`
+	RefundsCents  int64  `json:"refunds_cents"`
+	NetCents      int64  `json:"net_cents"`
+}
+
+type salesReportVatDTO struct {
+	RateBps    int32 `json:"rate_bps"`
+	GrossCents int64 `json:"gross_cents"`
+	NetCents   int64 `json:"net_cents"`
+	VatCents   int64 `json:"vat_cents"`
+}
+
+type salesReportShiftDTO struct {
+	ID                           string     `json:"id"`
+	RestaurantID                 string     `json:"restaurant_id"`
+	RestaurantName               string     `json:"restaurant_name"`
+	Status                       string     `json:"status"`
+	OpenedBy                     *string    `json:"opened_by"`
+	OpenedByName                 string     `json:"opened_by_name"`
+	OpenedAt                     time.Time  `json:"opened_at"`
+	ClosedBy                     *string    `json:"closed_by"`
+	ClosedByName                 string     `json:"closed_by_name"`
+	ClosedAt                     *time.Time `json:"closed_at"`
+	OpeningFloatCents            int64      `json:"opening_float_cents"`
+	CashSalesCents               int64      `json:"cash_sales_cents"`
+	CashRefundsCents             int64      `json:"cash_refunds_cents"`
+	PayInCents                   int64      `json:"pay_in_cents"`
+	PayOutCents                  int64      `json:"pay_out_cents"`
+	ExpectedClosingCents         int64      `json:"expected_closing_cents"`
+	RecordedExpectedClosingCents *int64     `json:"recorded_expected_closing_cents"`
+	CountedClosingCents          *int64     `json:"counted_closing_cents"`
+	DifferenceCents              *int64     `json:"difference_cents"`
+	Notes                        string     `json:"notes"`
+}
+
+type salesReportDTO struct {
+	RestaurantID    *string                       `json:"restaurant_id"`
+	RestaurantCount int                           `json:"restaurant_count"`
+	From            string                        `json:"from"`
+	To              string                        `json:"to"`
+	Timezone        string                        `json:"timezone"`
+	Currency        string                        `json:"currency"`
+	GeneratedAt     time.Time                     `json:"generated_at"`
+	Summary         salesReportSummaryDTO         `json:"summary"`
+	Daily           []salesReportDayDTO           `json:"daily"`
+	ByRestaurant    []salesReportRestaurantDTO    `json:"by_restaurant"`
+	ByPaymentMethod []salesReportPaymentMethodDTO `json:"by_payment_method"`
+	VatBreakdown    []salesReportVatDTO           `json:"vat_breakdown"`
+	Shifts          []salesReportShiftDTO         `json:"shifts"`
+}
+
+type reportAccumulator struct {
+	GrossSalesCents int64
+	DiscountCents   int64
+	NetSalesCents   int64
+	VatCents        int64
+	PaymentsCents   int64
+	RefundsCents    int64
+	PaidBills       int64
+}
+
+func (a *reportAccumulator) add(other reportAccumulator) {
+	a.GrossSalesCents += other.GrossSalesCents
+	a.DiscountCents += other.DiscountCents
+	a.NetSalesCents += other.NetSalesCents
+	a.VatCents += other.VatCents
+	a.PaymentsCents += other.PaymentsCents
+	a.RefundsCents += other.RefundsCents
+	a.PaidBills += other.PaidBills
+}
+
+func reportAverageTicket(netSales, paidBills int64) int64 {
+	if paidBills <= 0 {
+		return 0
+	}
+	return netSales / paidBills
+}
+
+func parseReportDate(raw, field string) (time.Time, error) {
+	parsed, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(raw), time.UTC)
+	if err != nil {
+		return time.Time{}, errUnprocessable(field + " must use YYYY-MM-DD")
+	}
+	return parsed, nil
+}
+
+func reportDateRange(fromRaw, toRaw string, loc *time.Location) (time.Time, time.Time, error) {
+	now := time.Now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	fromDay := today.AddDate(0, 0, -6)
+	toDay := today
+	if strings.TrimSpace(fromRaw) != "" {
+		parsed, err := parseReportDate(fromRaw, "from")
+		if err != nil {
+			return time.Time{}, time.Time{}, err
+		}
+		fromDay = parsed
+	}
+	if strings.TrimSpace(toRaw) != "" {
+		parsed, err := parseReportDate(toRaw, "to")
+		if err != nil {
+			return time.Time{}, time.Time{}, err
+		}
+		toDay = parsed
+	}
+	if toDay.Before(fromDay) {
+		return time.Time{}, time.Time{}, errUnprocessable("to must be on or after from")
+	}
+	if int(toDay.Sub(fromDay).Hours()/24)+1 > 366 {
+		return time.Time{}, time.Time{}, errUnprocessable("date range must be 366 days or fewer")
+	}
+	return fromDay, toDay, nil
+}
+
+func reportDateStrings(from, to time.Time) []string {
+	dates := make([]string, 0, int(to.Sub(from).Hours()/24)+1)
+	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
+		dates = append(dates, day.Format("2006-01-02"))
+	}
+	return dates
+}
+
+func reportBoundsFor(fromDay, toDay time.Time, loc *time.Location) (time.Time, time.Time) {
+	start := time.Date(fromDay.Year(), fromDay.Month(), fromDay.Day(), 0, 0, 0, 0, loc)
+	end := time.Date(toDay.Year(), toDay.Month(), toDay.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
+	return start, end
+}
+
+func reportTs(t time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: t, Valid: true}
+}
+
+func (s *server) reportRestaurants(ctx context.Context, user *authContext, restaurantID string) ([]sqlc.Restaurant, error) {
+	if strings.TrimSpace(restaurantID) != "" {
+		id, err := parseUUID(restaurantID, "restaurantId")
+		if err != nil {
+			return nil, err
+		}
+		rest, err := s.authorizeRestaurant(ctx, user, id, adminRole...)
+		if err != nil {
+			return nil, err
+		}
+		return []sqlc.Restaurant{*rest}, nil
+	}
+	all, err := s.q.ListRestaurantsByOrganization(ctx, user.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	allowed := map[uuid.UUID]bool{}
+	if !user.IsOwner {
+		memberships, err := s.q.ListMembershipsByUser(ctx, user.UserID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range memberships {
+			if m.Role == "owner" || m.Role == "manager" {
+				allowed[m.RestaurantID] = true
+			}
+		}
+	}
+	out := make([]sqlc.Restaurant, 0, len(all))
+	for _, r := range all {
+		if r.ArchivedAt.Valid {
+			continue
+		}
+		if user.IsOwner || allowed[r.ID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (s *server) registerReports(h huma.API) {
+	huma.Register(h, huma.Operation{
+		OperationID: "getSalesReport",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/reports/sales",
+		Summary:     "Management sales report with daily, restaurant, payment, VAT and shift breakdowns",
+		Tags:        []string{"reports"},
+	}, func(ctx context.Context, input *struct {
+		RestaurantID string `query:"restaurantId"`
+		From         string `query:"from"`
+		To           string `query:"to"`
+		Timezone     string `query:"timezone"`
+	}) (*struct{ Body salesReportDTO }, error) {
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		restaurants, err := s.reportRestaurants(ctx, user, input.RestaurantID)
+		if err != nil {
+			return nil, err
+		}
+		restIDPtr := (*string)(nil)
+		if strings.TrimSpace(input.RestaurantID) != "" && len(restaurants) == 1 {
+			id := restaurants[0].ID.String()
+			restIDPtr = &id
+		}
+
+		var overrideLoc *time.Location
+		overrideName := ""
+		if tzRaw := strings.TrimSpace(input.Timezone); tzRaw != "" {
+			loc, err := time.LoadLocation(tzRaw)
+			if err != nil {
+				return nil, errUnprocessable("timezone must be a valid IANA timezone")
+			}
+			overrideLoc = loc
+			overrideName = loc.String()
+		}
+
+		primaryLoc := time.UTC
+		timezoneLabel := "UTC"
+		if len(restaurants) > 0 {
+			primaryLoc = restaurantLocation(restaurants[0])
+			timezoneLabel = restaurants[0].Timezone
+			if len(restaurants) > 1 {
+				timezoneLabel = "multi"
+			}
+		}
+		if overrideLoc != nil {
+			primaryLoc = overrideLoc
+			timezoneLabel = overrideName
+		}
+		fromDay, toDay, err := reportDateRange(input.From, input.To, primaryLoc)
+		if err != nil {
+			return nil, err
+		}
+		fromStr, toStr := fromDay.Format("2006-01-02"), toDay.Format("2006-01-02")
+
+		currency := "EUR"
+		if len(restaurants) > 0 {
+			currency = restaurants[0].Currency
+			for _, r := range restaurants[1:] {
+				if r.Currency != currency {
+					return nil, errUnprocessable("all selected restaurants must use the same currency for a consolidated report")
+				}
+			}
+		}
+
+		daily := map[string]*salesReportDayDTO{}
+		dailyOrder := reportDateStrings(fromDay, toDay)
+		for _, d := range dailyOrder {
+			daily[d] = &salesReportDayDTO{Date: d}
+		}
+		ensureDay := func(date string) *salesReportDayDTO {
+			if day, ok := daily[date]; ok {
+				return day
+			}
+			day := &salesReportDayDTO{Date: date}
+			daily[date] = day
+			dailyOrder = append(dailyOrder, date)
+			return day
+		}
+
+		methods := []string{"cash", "card", "mb_way"}
+		methodRows := map[string]*salesReportPaymentMethodDTO{}
+		for _, m := range methods {
+			methodRows[m] = &salesReportPaymentMethodDTO{Method: m}
+		}
+		ensureMethod := func(method string) *salesReportPaymentMethodDTO {
+			if row, ok := methodRows[method]; ok {
+				return row
+			}
+			row := &salesReportPaymentMethodDTO{Method: method}
+			methodRows[method] = row
+			methods = append(methods, method)
+			return row
+		}
+
+		byRestaurant := make([]salesReportRestaurantDTO, 0, len(restaurants))
+		byRestaurantIndex := map[uuid.UUID]int{}
+		for _, rest := range restaurants {
+			byRestaurantIndex[rest.ID] = len(byRestaurant)
+			byRestaurant = append(byRestaurant, salesReportRestaurantDTO{
+				RestaurantID:   rest.ID.String(),
+				RestaurantName: rest.Name,
+				Timezone:       rest.Timezone,
+			})
+		}
+
+		var totals reportAccumulator
+		vatTotals := map[int32]*salesReportVatDTO{}
+		shifts := make([]salesReportShiftDTO, 0)
+
+		for _, rest := range restaurants {
+			relLoc := restaurantLocation(rest)
+			boundaryLoc := relLoc
+			groupTZ := rest.Timezone
+			if overrideLoc != nil {
+				boundaryLoc = overrideLoc
+				groupTZ = overrideName
+			}
+			start, end := reportBoundsFor(fromDay, toDay, boundaryLoc)
+
+			var acc reportAccumulator
+			billRows, err := s.q.ReportBillDailyTotals(ctx, sqlc.ReportBillDailyTotalsParams{
+				Timezone: groupTZ, RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: reportTs(end),
+			})
+			if err != nil {
+				return nil, errInternal(err)
+			}
+			for _, row := range billRows {
+				acc.GrossSalesCents += row.GrossSalesCents
+				acc.DiscountCents += row.DiscountCents
+				acc.NetSalesCents += row.NetSalesCents
+				acc.VatCents += row.VatCents
+				acc.PaidBills += row.PaidBills
+				day := ensureDay(row.LocalDate)
+				day.GrossSalesCents += row.GrossSalesCents
+				day.DiscountCents += row.DiscountCents
+				day.NetSalesCents += row.NetSalesCents
+				day.VatCents += row.VatCents
+				day.PaidBills += row.PaidBills
+			}
+
+			paymentRows, err := s.q.ReportPaymentDailyByMethod(ctx, sqlc.ReportPaymentDailyByMethodParams{
+				Timezone: groupTZ, RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: reportTs(end),
+			})
+			if err != nil {
+				return nil, errInternal(err)
+			}
+			for _, row := range paymentRows {
+				acc.PaymentsCents += row.PaymentsCents
+				day := ensureDay(row.LocalDate)
+				day.PaymentsCents += row.PaymentsCents
+				method := ensureMethod(row.Method)
+				method.PaymentsCents += row.PaymentsCents
+			}
+
+			refundRows, err := s.q.ReportRefundDailyByMethod(ctx, sqlc.ReportRefundDailyByMethodParams{
+				Timezone: groupTZ, RestaurantID: rest.ID, RangeStart: start, RangeEnd: end,
+			})
+			if err != nil {
+				return nil, errInternal(err)
+			}
+			for _, row := range refundRows {
+				acc.RefundsCents += row.RefundsCents
+				day := ensureDay(row.LocalDate)
+				day.RefundsCents += row.RefundsCents
+				method := ensureMethod(row.Method)
+				method.RefundsCents += row.RefundsCents
+			}
+
+			itemRows, err := s.q.ReportSettledBillItems(ctx, sqlc.ReportSettledBillItemsParams{
+				RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: reportTs(end),
+			})
+			if err != nil {
+				return nil, errInternal(err)
+			}
+			type billVatGroup struct {
+				total   int64
+				entries []billItemLike
+			}
+			byBill := map[uuid.UUID]*billVatGroup{}
+			for _, row := range itemRows {
+				group := byBill[row.BillID]
+				if group == nil {
+					group = &billVatGroup{total: row.BillTotalCents}
+					byBill[row.BillID] = group
+				}
+				group.entries = append(group.entries, billItemLike{rate: row.VatRateBps, line: row.LineTotalCents})
+			}
+			for _, group := range byBill {
+				for _, line := range computeVatBreakdownFrom(group.entries, group.total) {
+					entry := vatTotals[line.RateBps]
+					if entry == nil {
+						entry = &salesReportVatDTO{RateBps: line.RateBps}
+						vatTotals[line.RateBps] = entry
+					}
+					entry.GrossCents += line.GrossCents
+					entry.VatCents += line.VatCents
+				}
+			}
+
+			shiftRows, err := s.q.ReportShifts(ctx, sqlc.ReportShiftsParams{
+				RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: end,
+			})
+			if err != nil {
+				return nil, errInternal(err)
+			}
+			for _, row := range shiftRows {
+				expected := row.OpeningFloatCents + row.CashSalesCents - row.CashRefundsCents + row.PayInCents - row.PayOutCents
+				shifts = append(shifts, salesReportShiftDTO{
+					ID: row.ID.String(), RestaurantID: rest.ID.String(), RestaurantName: rest.Name,
+					Status: row.Status, OpenedBy: optionalUUIDPtr(row.OpenedBy), OpenedByName: row.OpenedByName,
+					OpenedAt: row.OpenedAt.UTC(), ClosedBy: optionalUUIDPtr(row.ClosedBy), ClosedByName: row.ClosedByName,
+					ClosedAt: optionalTime(row.ClosedAt), OpeningFloatCents: row.OpeningFloatCents,
+					CashSalesCents: row.CashSalesCents, CashRefundsCents: row.CashRefundsCents,
+					PayInCents: row.PayInCents, PayOutCents: row.PayOutCents,
+					ExpectedClosingCents: expected, RecordedExpectedClosingCents: row.ExpectedClosingCents,
+					CountedClosingCents: row.CountedClosingCents, DifferenceCents: row.DifferenceCents,
+					Notes: row.Notes,
+				})
+			}
+
+			idx := byRestaurantIndex[rest.ID]
+			byRestaurant[idx].GrossSalesCents = acc.GrossSalesCents
+			byRestaurant[idx].DiscountCents = acc.DiscountCents
+			byRestaurant[idx].NetSalesCents = acc.NetSalesCents
+			byRestaurant[idx].VatCents = acc.VatCents
+			byRestaurant[idx].PaymentsCents = acc.PaymentsCents
+			byRestaurant[idx].RefundsCents = acc.RefundsCents
+			byRestaurant[idx].NetReceivedCents = acc.PaymentsCents - acc.RefundsCents
+			byRestaurant[idx].PaidBills = acc.PaidBills
+			byRestaurant[idx].AverageTicketCents = reportAverageTicket(acc.NetSalesCents, acc.PaidBills)
+			totals.add(acc)
+		}
+
+		sort.Strings(dailyOrder)
+		dailyRows := make([]salesReportDayDTO, 0, len(dailyOrder))
+		for _, date := range dailyOrder {
+			row := daily[date]
+			row.NetReceivedCents = row.PaymentsCents - row.RefundsCents
+			dailyRows = append(dailyRows, *row)
+		}
+
+		paymentRows := make([]salesReportPaymentMethodDTO, 0, len(methods))
+		for _, m := range methods {
+			row := methodRows[m]
+			row.NetCents = row.PaymentsCents - row.RefundsCents
+			paymentRows = append(paymentRows, *row)
+		}
+
+		vatRates := make([]int32, 0, len(vatTotals))
+		for rate := range vatTotals {
+			vatRates = append(vatRates, rate)
+		}
+		sort.Slice(vatRates, func(i, j int) bool { return vatRates[i] < vatRates[j] })
+		vatRows := make([]salesReportVatDTO, 0, len(vatRates))
+		for _, rate := range vatRates {
+			row := vatTotals[rate]
+			row.NetCents = row.GrossCents - row.VatCents
+			vatRows = append(vatRows, *row)
+		}
+
+		sort.Slice(shifts, func(i, j int) bool {
+			if !shifts[i].OpenedAt.Equal(shifts[j].OpenedAt) {
+				return shifts[i].OpenedAt.Before(shifts[j].OpenedAt)
+			}
+			return shifts[i].ID < shifts[j].ID
+		})
+
+		summary := salesReportSummaryDTO{
+			GrossSalesCents:    totals.GrossSalesCents,
+			DiscountCents:      totals.DiscountCents,
+			NetSalesCents:      totals.NetSalesCents,
+			VatCents:           totals.VatCents,
+			PaymentsCents:      totals.PaymentsCents,
+			RefundsCents:       totals.RefundsCents,
+			NetReceivedCents:   totals.PaymentsCents - totals.RefundsCents,
+			PaidBills:          totals.PaidBills,
+			AverageTicketCents: reportAverageTicket(totals.NetSalesCents, totals.PaidBills),
+		}
+
+		return &struct{ Body salesReportDTO }{Body: salesReportDTO{
+			RestaurantID: restIDPtr, RestaurantCount: len(restaurants),
+			From: fromStr, To: toStr, Timezone: timezoneLabel, Currency: currency,
+			GeneratedAt: time.Now().UTC(), Summary: summary, Daily: dailyRows, ByRestaurant: byRestaurant,
+			ByPaymentMethod: paymentRows, VatBreakdown: vatRows, Shifts: shifts,
+		}}, nil
+	})
+}

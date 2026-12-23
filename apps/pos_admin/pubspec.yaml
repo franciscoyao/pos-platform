@@ -1,0 +1,22 @@
+name: pos_admin
+description: POS Platform administration app (restaurants, menus, tables, staff, orders, reservations, reports and settings).
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  pos_core:
+    path: ../packages/pos_core
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  http: ^1.7.0
+
+flutter:
+  uses-material-design: true

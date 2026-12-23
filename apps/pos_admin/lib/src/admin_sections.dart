@@ -1,0 +1,25 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Navigation sections of the Admin app.
+enum AdminSection {
+  overview(label: 'Dashboard', icon: Icons.dashboard_outlined, selectedIcon: Icons.dashboard_rounded),
+  restaurants(label: 'Restaurantes', icon: Icons.storefront_outlined, selectedIcon: Icons.storefront_rounded),
+  menus(label: 'Menus', icon: Icons.restaurant_menu_outlined, selectedIcon: Icons.restaurant_menu_rounded),
+  tables(label: 'Mesas e QR', icon: Icons.table_restaurant_outlined, selectedIcon: Icons.table_restaurant_rounded),
+  reservations(label: 'Reservas', icon: Icons.event_seat_outlined, selectedIcon: Icons.event_seat_rounded),
+  staff(label: 'Equipa', icon: Icons.badge_outlined, selectedIcon: Icons.badge_rounded),
+  printers(label: 'Impressoras', icon: Icons.print_outlined, selectedIcon: Icons.print_rounded),
+  shifts(label: 'Turnos', icon: Icons.payments_outlined, selectedIcon: Icons.payments_rounded),
+  reports(label: 'Relatórios', icon: Icons.insights_outlined, selectedIcon: Icons.insights_rounded),
+  settings(label: 'Definições', icon: Icons.settings_outlined, selectedIcon: Icons.settings_rounded);
+
+  const AdminSection({
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}

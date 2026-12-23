@@ -1,0 +1,30 @@
+# Local environment (secrets)
+.env
+
+# Local database backups
+backups/
+
+# Go
+backend/bin/
+*.test
+*.out
+coverage.*
+
+# Flutter
+apps/**/build/
+apps/**/.dart_tool/
+apps/**/.flutter-plugins-dependencies
+*.iml
+
+# Node customer websites
+web/*/node_modules/
+web/*/dist/
+web/*/*.tsbuildinfo
+web/*/vite.config.js
+web/*/vite.config.d.ts
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.log
