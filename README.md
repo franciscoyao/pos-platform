@@ -2,6 +2,8 @@
 
 Repository: https://github.com/franciscoyao/pos-platform
 
+Clone with `git clone https://github.com/franciscoyao/pos-platform.git` and follow [docs/getting-started.md](docs/getting-started.md).
+
 Multi-restaurant point-of-sale platform: Go API + PostgreSQL 18 + Caddy + Docker Compose, with Flutter Admin and Staff apps sharing `pos_core` and two independent React + Vite + TypeScript + Tailwind customer websites (Brasa de Miraflores and Brasa Quente). All payments happen in-store; real business data is entered later through the Flutter Admin app.
 
 ## Status — Phases 1–16 complete
