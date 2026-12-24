@@ -601,6 +601,70 @@ func (s *server) registerSetupAndAuth(h huma.API) {
 		}
 		return &struct{ Body userDTO }{Body: dto}, nil
 	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "verifyAdminPin",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/restaurants/{restaurantId}/verify-admin-pin",
+		Summary:     "Verify an owner or manager PIN for the restaurant",
+		Tags:        []string{"auth"},
+		Errors:      []int{http.StatusForbidden, http.StatusUnprocessableEntity},
+	}, func(ctx context.Context, input *struct {
+		RestaurantID string `path:"restaurantId"`
+		Body         struct {
+			PIN string `json:"pin"`
+		}
+	}) (*struct{ Body adminPinResult }, error) {
+		if err := s.requireDB(); err != nil {
+			return nil, err
+		}
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		restID, err := parseUUID(input.RestaurantID, "restaurantId")
+		if err != nil {
+			return nil, err
+		}
+		rest, err := s.authorizeRestaurant(ctx, user, restID)
+		if err != nil {
+			return nil, err
+		}
+		pin := strings.TrimSpace(input.Body.PIN)
+		if pin == "" {
+			return nil, errUnprocessable("pin is required")
+		}
+		memberships, err := s.q.ListMembershipsByRestaurant(ctx, rest.ID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		adminIDs := map[uuid.UUID]bool{}
+		for _, m := range memberships {
+			if m.Role == "owner" || m.Role == "manager" {
+				adminIDs[m.UserID] = true
+			}
+		}
+		users, err := s.q.ListUsersByOrganization(ctx, rest.OrganizationID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		for _, u := range users {
+			if !u.Active {
+				continue
+			}
+			if !u.IsOwner && !adminIDs[u.ID] {
+				continue
+			}
+			if verifyPIN(pin, u.PinHash) {
+				return &struct{ Body adminPinResult }{Body: adminPinResult{Valid: true}}, nil
+			}
+		}
+		return nil, errForbidden("Invalid administrator PIN.")
+	})
+}
+
+type adminPinResult struct {
+	Valid bool `json:"valid"`
 }
 
 // --- Staff management -------------------------------------------------------
@@ -635,7 +699,7 @@ type staffBody struct {
 }
 
 var validRoles = map[string]bool{
-	"owner": true, "manager": true, "waiter": true, "cashier": true, "kitchen": true, "bar": true,
+	"owner": true, "manager": true, "waiter": true, "cashier": true, "kitchen": true, "bar": true, "kiosk": true,
 }
 
 func (s *server) listStaffDTOs(ctx context.Context, orgID uuid.UUID) ([]staffDTO, error) {

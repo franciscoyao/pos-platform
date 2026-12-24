@@ -47,7 +47,7 @@ class StaffSession extends ChangeNotifier {
     if (rest == null) return const [];
     final role = roleFor(rest);
     if (role == 'owner' || role == 'manager') {
-      return const ['waiter', 'cashier', 'kitchen', 'bar', 'kiosk'];
+      return const ['waiter', 'cashier', 'kitchen', 'bar'];
     }
     switch (role) {
       case 'waiter':
@@ -58,6 +58,8 @@ class StaffSession extends ChangeNotifier {
         return const ['kitchen'];
       case 'bar':
         return const ['bar'];
+      case 'kiosk':
+        return const ['kiosk'];
       default:
         return const [];
     }
@@ -76,7 +78,8 @@ class StaffSession extends ChangeNotifier {
           api.authToken = token;
           try {
             final me = jsonMap(await api.getJson('/api/v1/auth/me'));
-            user = jsonMap(me['user']);
+            final inner = me['user'];
+            user = inner is Map ? jsonMap(inner) : me;
             await _loadRestaurants();
             await _applyTerminalPrefs();
           } on PosApiException catch (e) {

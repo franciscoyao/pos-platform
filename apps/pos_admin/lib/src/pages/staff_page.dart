@@ -4,7 +4,7 @@ import 'package:pos_core/pos_core.dart';
 import '../state/admin_session.dart';
 import '../ui/ui_helpers.dart';
 
-const _roles = ['manager', 'waiter', 'cashier', 'kitchen', 'bar'];
+const _roles = ['manager', 'waiter', 'cashier', 'kitchen', 'bar', 'kiosk'];
 
 class StaffPage extends StatefulWidget {
   const StaffPage({super.key, required this.session});

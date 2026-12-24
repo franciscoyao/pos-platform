@@ -75,6 +75,14 @@ class _StaffShellState extends State<StaffShell> {
             ),
           );
         }
+        if (current == StaffMode.kiosk) {
+          return Scaffold(
+            backgroundColor: const Color(0xFFF6F7FB),
+            body: SafeArea(
+              child: _buildBody(current, rest),
+            ),
+          );
+        }
         return Scaffold(
           backgroundColor: current == StaffMode.kitchen || current == StaffMode.bar
               ? const Color(0xFF0B1724)
@@ -157,7 +165,7 @@ class _StaffTopBar extends StatelessWidget {
               ),
             ],
           );
-          final restaurantPicker = Container(
+          Widget restaurantPicker({required bool expanded}) => Container(
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
@@ -167,6 +175,7 @@ class _StaffTopBar extends StatelessWidget {
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 value: session.selectedRestaurantId,
+                isExpanded: expanded,
                 dropdownColor: PosColors.secondaryNavy,
                 iconEnabledColor: Colors.white,
                 style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
@@ -259,7 +268,7 @@ class _StaffTopBar extends StatelessWidget {
                   Expanded(
                     child: Row(
                       children: [
-                        restaurantPicker,
+                        restaurantPicker(expanded: false),
                         const SizedBox(width: 12),
                         Expanded(child: modeBar),
                       ],
@@ -283,17 +292,19 @@ class _StaffTopBar extends StatelessWidget {
           }
           return Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
                   brand,
                   const Spacer(),
-                  Flexible(child: restaurantPicker),
                   trailing,
                 ],
               ),
               const SizedBox(height: 8),
-              SizedBox(width: double.infinity, child: modeBar),
+              restaurantPicker(expanded: true),
+              const SizedBox(height: 8),
+              modeBar,
             ],
           );
         },

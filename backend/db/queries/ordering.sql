@@ -266,9 +266,9 @@ SELECT * FROM orders WHERE public_ref = $1;
 INSERT INTO orders (
     restaurant_id, session_id, table_id, type, round_number, submission_id,
     created_by, pickup_number, notes, channel, customer_name, customer_phone,
-    customer_email, pickup_at, public_ref, status, accepted_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-    CASE WHEN $16 = 'accepted' THEN now() ELSE NULL END)
+    customer_email, customer_nif, pickup_at, public_ref, status, accepted_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+    CASE WHEN $17 = 'accepted' THEN now() ELSE NULL END)
 RETURNING *;
 
 -- name: SetOrderStatus :one

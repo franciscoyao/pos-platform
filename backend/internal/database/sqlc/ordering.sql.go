@@ -166,10 +166,10 @@ const createCustomerOrder = `-- name: CreateCustomerOrder :one
 INSERT INTO orders (
     restaurant_id, session_id, table_id, type, round_number, submission_id,
     created_by, pickup_number, notes, channel, customer_name, customer_phone,
-    customer_email, pickup_at, public_ref, status, accepted_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-    CASE WHEN $16 = 'accepted' THEN now() ELSE NULL END)
-RETURNING id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email
+    customer_email, customer_nif, pickup_at, public_ref, status, accepted_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+    CASE WHEN $17 = 'accepted' THEN now() ELSE NULL END)
+RETURNING id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif
 `
 
 type CreateCustomerOrderParams struct {
@@ -186,6 +186,7 @@ type CreateCustomerOrderParams struct {
 	CustomerName  string             `json:"customer_name"`
 	CustomerPhone string             `json:"customer_phone"`
 	CustomerEmail string             `json:"customer_email"`
+	CustomerNif   string             `json:"customer_nif"`
 	PickupAt      pgtype.Timestamptz `json:"pickup_at"`
 	PublicRef     *string            `json:"public_ref"`
 	Status        string             `json:"status"`
@@ -206,6 +207,7 @@ func (q *Queries) CreateCustomerOrder(ctx context.Context, arg CreateCustomerOrd
 		arg.CustomerName,
 		arg.CustomerPhone,
 		arg.CustomerEmail,
+		arg.CustomerNif,
 		arg.PickupAt,
 		arg.PublicRef,
 		arg.Status,
@@ -234,6 +236,7 @@ func (q *Queries) CreateCustomerOrder(ctx context.Context, arg CreateCustomerOrd
 		&i.AcceptedAt,
 		&i.CollectedAt,
 		&i.CustomerEmail,
+		&i.CustomerNif,
 	)
 	return i, err
 }
@@ -276,7 +279,7 @@ INSERT INTO orders (
     restaurant_id, session_id, table_id, type, round_number, submission_id,
     created_by, pickup_number, notes
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email
+RETURNING id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif
 `
 
 type CreateOrderParams struct {
@@ -327,6 +330,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		&i.AcceptedAt,
 		&i.CollectedAt,
 		&i.CustomerEmail,
+		&i.CustomerNif,
 	)
 	return i, err
 }
@@ -515,7 +519,7 @@ func (q *Queries) GetLatestEventID(ctx context.Context, restaurantID uuid.UUID) 
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email FROM orders WHERE id = $1
+SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -544,12 +548,13 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (Order, error) {
 		&i.AcceptedAt,
 		&i.CollectedAt,
 		&i.CustomerEmail,
+		&i.CustomerNif,
 	)
 	return i, err
 }
 
 const getOrderByPublicRef = `-- name: GetOrderByPublicRef :one
-SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email FROM orders WHERE public_ref = $1
+SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif FROM orders WHERE public_ref = $1
 `
 
 func (q *Queries) GetOrderByPublicRef(ctx context.Context, publicRef *string) (Order, error) {
@@ -578,12 +583,13 @@ func (q *Queries) GetOrderByPublicRef(ctx context.Context, publicRef *string) (O
 		&i.AcceptedAt,
 		&i.CollectedAt,
 		&i.CustomerEmail,
+		&i.CustomerNif,
 	)
 	return i, err
 }
 
 const getOrderBySubmissionID = `-- name: GetOrderBySubmissionID :one
-SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email FROM orders WHERE submission_id = $1
+SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif FROM orders WHERE submission_id = $1
 `
 
 func (q *Queries) GetOrderBySubmissionID(ctx context.Context, submissionID uuid.UUID) (Order, error) {
@@ -612,6 +618,7 @@ func (q *Queries) GetOrderBySubmissionID(ctx context.Context, submissionID uuid.
 		&i.AcceptedAt,
 		&i.CollectedAt,
 		&i.CustomerEmail,
+		&i.CustomerNif,
 	)
 	return i, err
 }
@@ -861,7 +868,7 @@ func (q *Queries) ListActiveSessionsByRestaurant(ctx context.Context, restaurant
 }
 
 const listCustomerOrdersActivePickup = `-- name: ListCustomerOrdersActivePickup :many
-SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email FROM orders
+SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif FROM orders
 WHERE restaurant_id = $1
   AND type = 'takeaway'
   AND pickup_at IS NOT NULL
@@ -901,6 +908,7 @@ func (q *Queries) ListCustomerOrdersActivePickup(ctx context.Context, restaurant
 			&i.AcceptedAt,
 			&i.CollectedAt,
 			&i.CustomerEmail,
+			&i.CustomerNif,
 		); err != nil {
 			return nil, err
 		}
@@ -913,7 +921,7 @@ func (q *Queries) ListCustomerOrdersActivePickup(ctx context.Context, restaurant
 }
 
 const listCustomerOrdersByRestaurant = `-- name: ListCustomerOrdersByRestaurant :many
-SELECT o.id, o.restaurant_id, o.session_id, o.table_id, o.type, o.round_number, o.submission_id, o.created_by, o.pickup_number, o.notes, o.created_at, o.updated_at, o.channel, o.customer_name, o.customer_phone, o.pickup_at, o.public_ref, o.status, o.rejection_reason, o.accepted_at, o.collected_at, o.customer_email, b.id AS bill_id, b.total_cents AS bill_total_cents, b.paid_cents AS bill_paid_cents,
+SELECT o.id, o.restaurant_id, o.session_id, o.table_id, o.type, o.round_number, o.submission_id, o.created_by, o.pickup_number, o.notes, o.created_at, o.updated_at, o.channel, o.customer_name, o.customer_phone, o.pickup_at, o.public_ref, o.status, o.rejection_reason, o.accepted_at, o.collected_at, o.customer_email, o.customer_nif, b.id AS bill_id, b.total_cents AS bill_total_cents, b.paid_cents AS bill_paid_cents,
        COALESCE((SELECT SUM(oi.line_total_cents) FROM order_items oi
                  WHERE oi.order_id = o.id AND oi.status <> 'cancelled'), 0)::bigint AS total_cents
 FROM orders o
@@ -952,6 +960,7 @@ type ListCustomerOrdersByRestaurantRow struct {
 	AcceptedAt      pgtype.Timestamptz `json:"accepted_at"`
 	CollectedAt     pgtype.Timestamptz `json:"collected_at"`
 	CustomerEmail   string             `json:"customer_email"`
+	CustomerNif     string             `json:"customer_nif"`
 	BillID          pgtype.UUID        `json:"bill_id"`
 	BillTotalCents  *int64             `json:"bill_total_cents"`
 	BillPaidCents   *int64             `json:"bill_paid_cents"`
@@ -990,6 +999,7 @@ func (q *Queries) ListCustomerOrdersByRestaurant(ctx context.Context, arg ListCu
 			&i.AcceptedAt,
 			&i.CollectedAt,
 			&i.CustomerEmail,
+			&i.CustomerNif,
 			&i.BillID,
 			&i.BillTotalCents,
 			&i.BillPaidCents,
@@ -1347,7 +1357,7 @@ func (q *Queries) ListOrderItemsByStation(ctx context.Context, arg ListOrderItem
 }
 
 const listOrdersBySession = `-- name: ListOrdersBySession :many
-SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email FROM orders WHERE session_id = $1 ORDER BY round_number, created_at, id
+SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif FROM orders WHERE session_id = $1 ORDER BY round_number, created_at, id
 `
 
 func (q *Queries) ListOrdersBySession(ctx context.Context, sessionID pgtype.UUID) ([]Order, error) {
@@ -1382,6 +1392,7 @@ func (q *Queries) ListOrdersBySession(ctx context.Context, sessionID pgtype.UUID
 			&i.AcceptedAt,
 			&i.CollectedAt,
 			&i.CustomerEmail,
+			&i.CustomerNif,
 		); err != nil {
 			return nil, err
 		}
@@ -1687,7 +1698,7 @@ SET status = $2,
     rejection_reason = CASE WHEN $2 = 'rejected' THEN $3 ELSE rejection_reason END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email
+RETURNING id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif
 `
 
 type SetOrderStatusParams struct {
@@ -1722,6 +1733,7 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 		&i.AcceptedAt,
 		&i.CollectedAt,
 		&i.CustomerEmail,
+		&i.CustomerNif,
 	)
 	return i, err
 }

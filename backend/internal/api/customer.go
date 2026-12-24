@@ -193,6 +193,7 @@ type customerOrderDTO struct {
 	CustomerName      string         `json:"customer_name"`
 	CustomerPhone     string         `json:"customer_phone"`
 	CustomerEmail     string         `json:"customer_email"`
+	CustomerNif       string         `json:"customer_nif"`
 	SessionID         *string        `json:"session_id"`
 	TableLabel        string         `json:"table_label"`
 	RoundNumber       int            `json:"round_number"`
@@ -218,6 +219,7 @@ type publicTakeawayBody struct {
 	CustomerName string           `json:"customer_name"`
 	Phone        string           `json:"customer_phone"`
 	Email        string           `json:"customer_email,omitempty"`
+	Nif          string           `json:"customer_nif,omitempty"`
 	PickupAt     string           `json:"pickup_at"`
 	Notes        string           `json:"notes"`
 	Items        []orderItemInput `json:"items"`
@@ -652,7 +654,8 @@ func (s *server) customerOrderDetail(ctx context.Context, q *sqlc.Queries, order
 	out := customerOrderDTO{
 		ID: order.ID.String(), RestaurantID: order.RestaurantID.String(), Reference: ref,
 		Channel: order.Channel, Status: order.Status, CustomerName: order.CustomerName,
-		CustomerPhone: order.CustomerPhone, CustomerEmail: order.CustomerEmail, SessionID: optionalUUIDPtr(order.SessionID),
+		CustomerPhone: order.CustomerPhone, CustomerEmail: order.CustomerEmail, CustomerNif: order.CustomerNif,
+		SessionID: optionalUUIDPtr(order.SessionID),
 		RoundNumber: int(order.RoundNumber), PickupNumber: order.PickupNumber, PickupAt: optionalTime(order.PickupAt),
 		EstimatedPickupAt: estimatedPickupAt, NoShow: order.Status == "no_show",
 		Notes: order.Notes, RejectionReason: order.RejectionReason, Items: make([]orderItemDTO, 0, len(items)),
@@ -928,6 +931,18 @@ type submittedPublicOrder struct {
 	events []pendingEvent
 }
 
+func validNif(value string) bool {
+	if len(value) != 9 {
+		return false
+	}
+	for _, ch := range value {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func validEmailAddress(value string) bool {
 	at := strings.IndexByte(value, '@')
 	if at <= 0 || at != strings.LastIndexByte(value, '@') || at == len(value)-1 {
@@ -981,6 +996,10 @@ func (s *server) submitPublicTakeawayOrder(ctx context.Context, rest sqlc.Restau
 		if len([]rune(email)) > 254 || !validEmailAddress(email) {
 			return submittedPublicOrder{}, errUnprocessable("customer_email must be a valid email address")
 		}
+	}
+	nif := strings.ToUpper(trimmed(body.Nif))
+	if nif != "" && !validNif(nif) {
+		return submittedPublicOrder{}, errUnprocessable("customer_nif must be a valid 9-digit NIF")
 	}
 	notes := trimmed(body.Notes)
 	if len([]rune(notes)) > 500 {
@@ -1086,7 +1105,7 @@ func (s *server) submitPublicTakeawayOrder(ctx context.Context, rest sqlc.Restau
 		created, err = q.CreateCustomerOrder(ctx, sqlc.CreateCustomerOrderParams{
 			RestaurantID: rest.ID, Type: "takeaway", RoundNumber: 1, SubmissionID: submissionID,
 			PickupNumber: &next, Notes: notes, Channel: "customer_web", CustomerName: name,
-			CustomerPhone: phone, CustomerEmail: email, PickupAt: pgtype.Timestamptz{Time: pickupAt, Valid: true},
+			CustomerPhone: phone, CustomerEmail: email, CustomerNif: nif, PickupAt: pgtype.Timestamptz{Time: pickupAt, Valid: true},
 			PublicRef: &ref, Status: status,
 		})
 		if err != nil {
@@ -1645,7 +1664,7 @@ func (s *server) customerOrdersForRestaurant(ctx context.Context, q *sqlc.Querie
 			ID: r.ID, RestaurantID: r.RestaurantID, SessionID: r.SessionID, TableID: r.TableID,
 			Type: r.Type, RoundNumber: r.RoundNumber, SubmissionID: r.SubmissionID, CreatedBy: r.CreatedBy,
 			PickupNumber: r.PickupNumber, Notes: r.Notes, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-			Channel: r.Channel, CustomerName: r.CustomerName, CustomerPhone: r.CustomerPhone, CustomerEmail: r.CustomerEmail,
+			Channel: r.Channel, CustomerName: r.CustomerName, CustomerPhone: r.CustomerPhone, CustomerEmail: r.CustomerEmail, CustomerNif: r.CustomerNif,
 			PickupAt: r.PickupAt, PublicRef: r.PublicRef, Status: r.Status, RejectionReason: r.RejectionReason,
 			AcceptedAt: r.AcceptedAt, CollectedAt: r.CollectedAt,
 		}

@@ -196,6 +196,7 @@ type Order struct {
 	AcceptedAt      pgtype.Timestamptz `json:"accepted_at"`
 	CollectedAt     pgtype.Timestamptz `json:"collected_at"`
 	CustomerEmail   string             `json:"customer_email"`
+	CustomerNif     string             `json:"customer_nif"`
 }
 
 type OrderEvent struct {

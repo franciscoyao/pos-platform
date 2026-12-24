@@ -511,61 +511,148 @@ class _KdsPageState extends State<KdsPage> {
           Container(
             color: PosColors.darkNavy,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                const Icon(Icons.local_dining_rounded, color: PosColors.white),
-                const SizedBox(width: 8),
-                Text(
-                  'KDS · $stationLabel',
-                  style: const TextStyle(
-                    color: PosColors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 20,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    restName,
-                    style: const TextStyle(color: PosColors.textOnNavyMuted),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (!_autoReceive) ...[
-                  const SizedBox(width: 8),
-                  const PosStatusBadge(
-                    label: 'Receção manual',
-                    tone: PosBadgeTone.warning,
-                  ),
-                ],
-                const Spacer(),
-                _socketBadge(),
-                const SizedBox(width: 8),
-                PosConnectionIndicator(
-                  status: widget.monitor.status,
-                  compact: true,
-                  onDark: true,
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Atualizar',
-                  icon: const Icon(Icons.refresh, color: PosColors.white),
-                  onPressed: _loadSnapshot,
-                ),
-                TextButton.icon(
-                  onPressed: () => setState(() => _showPrint = !_showPrint),
-                  icon: Icon(
-                    Icons.print_rounded,
-                    color: PosColors.white.withValues(alpha: 0.9),
-                    size: 20,
-                  ),
-                  label: Text(
-                    _showPrint ? 'Fechar impressão' : 'Impressão',
-                    style: const TextStyle(color: PosColors.white),
-                  ),
-                ),
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 720;
+                final title = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'KDS · $stationLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: PosColors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: compact ? 17 : 20,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                    if (compact && restName.isNotEmpty)
+                      Text(
+                        restName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: PosColors.textOnNavyMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                  ],
+                );
+                if (compact) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.local_dining_rounded,
+                            color: PosColors.white,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: title),
+                          IconButton(
+                            tooltip: 'Atualizar',
+                            icon: const Icon(
+                              Icons.refresh,
+                              color: PosColors.white,
+                            ),
+                            onPressed: _loadSnapshot,
+                          ),
+                          IconButton(
+                            tooltip: _showPrint
+                                ? 'Fechar impressão'
+                                : 'Impressão',
+                            icon: Icon(
+                              _showPrint
+                                  ? Icons.print_disabled_rounded
+                                  : Icons.print_rounded,
+                              color: Colors.white,
+                            ),
+                            onPressed: () =>
+                                setState(() => _showPrint = !_showPrint),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _socketBadge(),
+                          PosConnectionIndicator(
+                            status: widget.monitor.status,
+                            compact: true,
+                            onDark: true,
+                          ),
+                          if (!_autoReceive)
+                            const PosStatusBadge(
+                              label: 'Receção manual',
+                              tone: PosBadgeTone.warning,
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    const Icon(
+                      Icons.local_dining_rounded,
+                      color: PosColors.white,
+                    ),
+                    const SizedBox(width: 8),
+                    title,
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        restName,
+                        style: const TextStyle(
+                          color: PosColors.textOnNavyMuted,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (!_autoReceive) ...[
+                      const SizedBox(width: 8),
+                      const PosStatusBadge(
+                        label: 'Receção manual',
+                        tone: PosBadgeTone.warning,
+                      ),
+                    ],
+                    const Spacer(),
+                    _socketBadge(),
+                    const SizedBox(width: 8),
+                    PosConnectionIndicator(
+                      status: widget.monitor.status,
+                      compact: true,
+                      onDark: true,
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Atualizar',
+                      icon: const Icon(Icons.refresh, color: PosColors.white),
+                      onPressed: _loadSnapshot,
+                    ),
+                    TextButton.icon(
+                      onPressed: () => setState(() => _showPrint = !_showPrint),
+                      icon: Icon(
+                        Icons.print_rounded,
+                        color: PosColors.white.withValues(alpha: 0.9),
+                        size: 20,
+                      ),
+                      label: Text(
+                        _showPrint ? 'Fechar impressão' : 'Impressão',
+                        style: const TextStyle(color: PosColors.white),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
           if (_offline)
@@ -600,14 +687,69 @@ class _KdsPageState extends State<KdsPage> {
             const Expanded(child: Center(child: PosLoadingIndicator()))
           else
             Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _column('Recebidos', incoming, PosColors.blue),
-                  _column('Em preparação', preparing, PosColors.warning),
-                  _column('Prontos', ready, PosColors.success),
-                  _column('Concluídos', completed, PosColors.textMuted),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth >= 720) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _column('Recebidos', incoming, PosColors.blue),
+                        ),
+                        Expanded(
+                          child: _column(
+                            'Em preparação',
+                            preparing,
+                            PosColors.warning,
+                          ),
+                        ),
+                        Expanded(
+                          child: _column('Prontos', ready, PosColors.success),
+                        ),
+                        Expanded(
+                          child: _column(
+                            'Concluídos',
+                            completed,
+                            PosColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  const columnWidth = 300.0;
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: columnWidth,
+                          child: _column('Recebidos', incoming, PosColors.blue),
+                        ),
+                        SizedBox(
+                          width: columnWidth,
+                          child: _column(
+                            'Em preparação',
+                            preparing,
+                            PosColors.warning,
+                          ),
+                        ),
+                        SizedBox(
+                          width: columnWidth,
+                          child: _column('Prontos', ready, PosColors.success),
+                        ),
+                        SizedBox(
+                          width: columnWidth,
+                          child: _column(
+                            'Concluídos',
+                            completed,
+                            PosColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
         ],
@@ -624,23 +766,30 @@ class _KdsPageState extends State<KdsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(
-                Icons.notifications_active_rounded,
-                size: 18,
-                color: PosColors.warning,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.notifications_active_rounded,
+                    size: 18,
+                    color: PosColors.warning,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Pedidos online por aceitar (${_pendingOrders.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: PosColors.darkNavy,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Text(
-                'Pedidos online por aceitar (${_pendingOrders.length})',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: PosColors.darkNavy,
-                  fontSize: 14,
-                ),
-              ),
-              const Spacer(),
               const Text(
                 'Aceite para enviar à cozinha/bar e criar a conta.',
                 style: TextStyle(fontSize: 12, color: PosColors.textSecondary),
@@ -678,8 +827,11 @@ class _KdsPageState extends State<KdsPage> {
     final contextLine = isQr
         ? '${tableLabel.isEmpty ? 'QR' : 'Mesa $tableLabel'} · Ronda $round · ${formatCents(jsonInt(o, 'total_cents'))}'
         : '${jsonString(o, 'customer_phone')} · Recolha ${etaAt != null ? formatClock(etaAt.toIso8601String()) : '--:--'} · ${formatCents(jsonInt(o, 'total_cents'))}';
+    final cardWidth = (MediaQuery.sizeOf(context).width - 40)
+        .clamp(260.0, 360.0)
+        .toDouble();
     return SizedBox(
-      width: 360,
+      width: cardWidth,
       child: PosCard(
         padding: const EdgeInsets.all(10),
         borderColor: PosColors.warning,
@@ -818,81 +970,79 @@ class _KdsPageState extends State<KdsPage> {
     List<Map<String, dynamic>> tickets,
     Color accent,
   ) {
-    return Expanded(
-      child: Container(
-        decoration: BoxDecoration(
-          color: PosColors.background,
-          border: Border(left: BorderSide(color: PosColors.border, width: 1)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.12),
-                border: Border(
-                  bottom: BorderSide(
-                    color: accent.withValues(alpha: 0.4),
-                    width: 2,
-                  ),
+    return Container(
+      decoration: BoxDecoration(
+        color: PosColors.background,
+        border: Border(left: BorderSide(color: PosColors.border, width: 1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.12),
+              border: Border(
+                bottom: BorderSide(
+                  color: accent.withValues(alpha: 0.4),
+                  width: 2,
                 ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: PosColors.darkNavy,
-                        fontSize: 14,
-                      ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: PosColors.darkNavy,
+                      fontSize: 14,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${tickets.length}',
+                    style: const TextStyle(
+                      color: PosColors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                     ),
-                    decoration: BoxDecoration(
-                      color: accent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: tickets.isEmpty
+                ? Center(
                     child: Text(
-                      '${tickets.length}',
+                      title == 'Concluídos'
+                          ? 'Sem histórico recente'
+                          : 'Sem pedidos',
                       style: const TextStyle(
-                        color: PosColors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                        color: PosColors.textMuted,
+                        fontSize: 12.5,
                       ),
                     ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(8),
+                    itemCount: tickets.length,
+                    itemBuilder: (context, index) =>
+                        _ticketCard(tickets[index]),
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: tickets.isEmpty
-                  ? Center(
-                      child: Text(
-                        title == 'Concluídos'
-                            ? 'Sem histórico recente'
-                            : 'Sem pedidos',
-                        style: const TextStyle(
-                          color: PosColors.textMuted,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(8),
-                      itemCount: tickets.length,
-                      itemBuilder: (context, index) =>
-                          _ticketCard(tickets[index]),
-                    ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -980,14 +1130,18 @@ class _KdsPageState extends State<KdsPage> {
             const SizedBox(height: 2),
             Row(
               children: [
-                Text(
-                  'Rodada ${jsonInt(t, 'round_number', 1)} · ${formatClock(t['order_created_at'])}${estimatedReady != null ? ' · previsto ${formatClock(estimatedReady.toIso8601String())}' : ''}${jsonInt(t, 'guest_count') > 0 ? ' · ${jsonInt(t, 'guest_count')} pess.' : ''}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: PosColors.textSecondary,
+                Expanded(
+                  child: Text(
+                    'Rodada ${jsonInt(t, 'round_number', 1)} · ${formatClock(t['order_created_at'])}${estimatedReady != null ? ' · previsto ${formatClock(estimatedReady.toIso8601String())}' : ''}${jsonInt(t, 'guest_count') > 0 ? ' · ${jsonInt(t, 'guest_count')} pess.' : ''}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: PosColors.textSecondary,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 6),
                 if (held)
                   const Padding(
                     padding: EdgeInsets.only(right: 6),
