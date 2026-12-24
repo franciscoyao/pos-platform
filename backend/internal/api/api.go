@@ -127,7 +127,6 @@ func RegisterRoutes(router chi.Router, deps Deps) huma.API {
 	s.registerServicePauses(h)
 	s.registerDashboard(h)
 	s.registerMenus(h)
-	s.registerMenuVersions(h)
 	s.registerModifiers(h)
 	s.registerTables(h)
 	s.registerOrders(h)

@@ -291,6 +291,57 @@ class RestaurantsApi {
     }
   }
 
+  /// Permanently delete a temporary service pause
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] restaurantId (required):
+  ///
+  /// * [String] pauseId (required):
+  Future<Response> deleteServicePauseWithHttpInfo(String restaurantId, String pauseId, { Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/v1/restaurants/{restaurantId}/service-pauses/{pauseId}'
+      .replaceAll('{restaurantId}', restaurantId)
+      .replaceAll('{pauseId}', pauseId);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'DELETE',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Permanently delete a temporary service pause
+  ///
+  /// Parameters:
+  ///
+  /// * [String] restaurantId (required):
+  ///
+  /// * [String] pauseId (required):
+  Future<void> deleteServicePause(String restaurantId, String pauseId, { Future<void>? abortTrigger, }) async {
+    final response = await deleteServicePauseWithHttpInfo(restaurantId, pauseId, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+  }
+
   /// End an active or scheduled service pause early
   ///
   /// Note: This method returns the HTTP [Response].
@@ -559,6 +610,60 @@ class RestaurantsApi {
         .cast<ServicePauseDTO>()
         .toList(growable: false);
 
+    }
+    return null;
+  }
+
+  /// Restore an archived restaurant
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] restaurantId (required):
+  Future<Response> restoreRestaurantWithHttpInfo(String restaurantId, { Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/v1/restaurants/{restaurantId}/restore'
+      .replaceAll('{restaurantId}', restaurantId);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Restore an archived restaurant
+  ///
+  /// Parameters:
+  ///
+  /// * [String] restaurantId (required):
+  Future<RestaurantDTO?> restoreRestaurant(String restaurantId, { Future<void>? abortTrigger, }) async {
+    final response = await restoreRestaurantWithHttpInfo(restaurantId, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'RestaurantDTO',) as RestaurantDTO;
+    
     }
     return null;
   }

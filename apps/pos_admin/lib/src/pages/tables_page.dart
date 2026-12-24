@@ -12,13 +12,14 @@ class TablesPage extends StatefulWidget {
   State<TablesPage> createState() => _TablesPageState();
 }
 
-class _TablesPageState extends State<TablesPage> {
+class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPage> {
   List<Map<String, dynamic>> _zones = [];
   String? _zoneId;
   bool _loading = true;
   String? _error;
   final Map<String, Offset> _dragPositions = {};
   bool _layoutDirty = false;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -38,28 +39,42 @@ class _TablesPageState extends State<TablesPage> {
     if (mounted) _load();
   }
 
-  Future<void> _load() async {
+  @override
+  Future<void> autoRefresh() async {
+    if (_layoutDirty) return;
+    await _load(silent: true);
+  }
+
+  Future<void> _load({bool silent = false}) async {
     final rest = widget.session.selectedRestaurantId;
     if (rest == null) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final seq = ++_loadSeq;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final raw = await widget.session.api.getJson('/api/v1/restaurants/$rest/zones');
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _zones = jsonMapList(raw);
         _dragPositions.clear();
         _layoutDirty = false;
+        _error = null;
         if (_zoneId == null || !_zones.any((z) => z['id'] == _zoneId)) {
           _zoneId = _zones.isEmpty ? null : jsonString(_zones.first, 'id');
         }
       });
     } on PosApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = e.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -137,8 +152,6 @@ class _TablesPageState extends State<TablesPage> {
     final width = TextEditingController(text: existing == null ? '140' : '${jsonInt(existing, 'width', 140)}');
     final height = TextEditingController(text: existing == null ? '90' : '${jsonInt(existing, 'height', 90)}');
     var zoneId = existing == null ? jsonString(zone, 'id') : jsonString(existing, 'zone_id');
-    var posX = existing == null ? 20 : jsonInt(existing, 'position_x');
-    var posY = existing == null ? 20 : jsonInt(existing, 'position_y');
     String? error;
     final saved = await showDialog<bool>(
       context: context,
@@ -169,13 +182,6 @@ class _TablesPageState extends State<TablesPage> {
                       items: [for (final z in _zones) DropdownMenuItem(value: jsonString(z, 'id'), child: Text(jsonString(z, 'name')))],
                       onChanged: (v) => setLocal(() => zoneId = v ?? zoneId),
                     ),
-                  Row(
-                    children: [
-                      Expanded(child: labeledField(label: 'Posição X', controller: TextEditingController(text: '$posX'))),
-                      const SizedBox(width: 10),
-                      Expanded(child: labeledField(label: 'Posição Y', controller: TextEditingController(text: '$posY'))),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -196,8 +202,8 @@ class _TablesPageState extends State<TablesPage> {
                     await widget.session.api.postJson('/api/v1/zones/${zone['id']}/tables', body: {
                       'label': label.text.trim(),
                       'capacity': cap,
-                      'position_x': posX,
-                      'position_y': posY,
+                      'position_x': 20,
+                      'position_y': 20,
                       'width': w,
                       'height': h,
                     });
@@ -209,7 +215,6 @@ class _TablesPageState extends State<TablesPage> {
                       'width': w,
                       'height': h,
                     });
-                    await widget.session.api.putJson('/api/v1/tables/${existing['id']}/position', body: {'position_x': posX, 'position_y': posY});
                   }
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 } on PosApiException catch (e) {
@@ -367,6 +372,124 @@ class _TablesPageState extends State<TablesPage> {
     }
   }
 
+  String get _restaurantName {
+    final name = jsonString(widget.session.selectedRestaurant ?? {}, 'name');
+    return name.isEmpty ? 'Restaurante selecionado' : name;
+  }
+
+  Widget _restaurantCard(BuildContext context) {
+    final activeRestaurants = widget.session.restaurants
+        .where((r) => !jsonBool(r, 'archived'))
+        .toList();
+    final rest = widget.session.selectedRestaurantId;
+    return PosCard(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final info = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: PosColors.blue.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.storefront_outlined,
+                  color: PosColors.blue,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'RESTAURANTE ATUAL',
+                      style: TextStyle(
+                        fontSize: 11,
+                        letterSpacing: 0.8,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _restaurantName,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'As zonas, mesas e códigos QR abaixo pertencem a este restaurante.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: PosColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+          if (activeRestaurants.isEmpty) return info;
+          final selectedId = activeRestaurants.any(
+            (r) => jsonString(r, 'id') == rest,
+          )
+              ? rest!
+              : jsonString(activeRestaurants.first, 'id');
+          final narrow = constraints.maxWidth < 640;
+          final selector = SizedBox(
+            width: narrow ? constraints.maxWidth : 260,
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Restaurante',
+                isDense: true,
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: const Key('tables-restaurant-selector'),
+                  value: selectedId,
+                  isDense: true,
+                  isExpanded: true,
+                  items: [
+                    for (final r in activeRestaurants)
+                      DropdownMenuItem(
+                        value: jsonString(r, 'id'),
+                        child: Text(
+                          jsonString(r, 'name'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null &&
+                        value != widget.session.selectedRestaurantId) {
+                      widget.session.selectRestaurant(value);
+                    }
+                  },
+                ),
+              ),
+            ),
+          );
+          if (narrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [info, const SizedBox(height: 12), selector],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: info),
+              const SizedBox(width: 16),
+              selector,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final rest = widget.session.selectedRestaurantId;
@@ -390,6 +513,8 @@ class _TablesPageState extends State<TablesPage> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          _restaurantCard(context),
           const SizedBox(height: 16),
           if (_loading) const PosLoadingIndicator(),
           if (_error != null) PosErrorMessage(message: _error!, onRetry: _load),
@@ -583,7 +708,7 @@ class _TablesPageState extends State<TablesPage> {
                             if (jsonBool(t, 'disabled')) const PosStatusBadge(label: 'Desativada', tone: PosBadgeTone.neutral),
                           ],
                         ),
-                        Text('Capacidade ${jsonInt(t, 'capacity')} · ${jsonInt(t, 'width')}×${jsonInt(t, 'height')} · posição (${jsonInt(t, 'position_x')}, ${jsonInt(t, 'position_y')})',
+                        Text('Capacidade ${jsonInt(t, 'capacity')} · ${jsonInt(t, 'width')}×${jsonInt(t, 'height')}',
                             style: const TextStyle(fontSize: 12.5, color: PosColors.textSecondary)),
                         Text('Token QR: ${shortId(jsonString(t, 'qr_token'))}', style: const TextStyle(fontSize: 12, color: PosColors.textMuted)),
                       ],

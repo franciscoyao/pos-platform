@@ -16,65 +16,88 @@ import (
 	"pos-platform/backend/internal/database/sqlc"
 )
 
+type productModifierGroupDTO struct {
+	ID            string `json:"id"`
+	NamePt        string `json:"name_pt"`
+	NameEn        string `json:"name_en"`
+	Required      bool   `json:"required"`
+	MinSelections int    `json:"min_selections"`
+	MaxSelections int    `json:"max_selections"`
+	SortOrder     int    `json:"sort_order"`
+}
+
+type productGroupAssignment struct {
+	GroupID       string `json:"group_id"`
+	Required      *bool  `json:"required,omitempty"`
+	MinSelections *int   `json:"min_selections,omitempty"`
+	MaxSelections *int   `json:"max_selections,omitempty"`
+}
+
 type productDTO struct {
-	ID                 string     `json:"id"`
-	MenuID             string     `json:"menu_id"`
-	CategoryID         *string    `json:"category_id"`
-	NamePt             string     `json:"name_pt"`
-	NameEn             string     `json:"name_en"`
-	DescriptionPt      string     `json:"description_pt"`
-	DescriptionEn      string     `json:"description_en"`
-	PriceCents         int64      `json:"price_cents"`
-	VatRateBps         int32      `json:"vat_rate_bps"`
-	Allergens          []string   `json:"allergens"`
-	Dietary            []string   `json:"dietary"`
-	Station            string     `json:"station"`
-	PrepMinutes        int        `json:"prep_minutes"`
-	InStock            bool       `json:"in_stock"`
-	Enabled            bool       `json:"enabled"`
-	SortOrder          int        `json:"sort_order"`
-	HasPhoto           bool       `json:"has_photo"`
-	ModifierGroupIDs   []string   `json:"modifier_group_ids"`
-	AvailableFrom      *string    `json:"available_from"`
-	AvailableUntil     *string    `json:"available_until"`
-	AvailableDays      []int      `json:"available_days"`
-	AvailableStartTime string     `json:"available_start_time"`
-	AvailableEndTime   string     `json:"available_end_time"`
-	DailySpecial       bool       `json:"daily_special"`
-	SharedKey          *string    `json:"shared_key"`
-	ArchivedAt         *time.Time `json:"archived_at"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	ID                 string                    `json:"id"`
+	MenuID             string                    `json:"menu_id"`
+	CategoryID         *string                   `json:"category_id"`
+	NamePt             string                    `json:"name_pt"`
+	NameEn             string                    `json:"name_en"`
+	DescriptionPt      string                    `json:"description_pt"`
+	DescriptionEn      string                    `json:"description_en"`
+	PriceCents         int64                     `json:"price_cents"`
+	VatRateBps         int32                     `json:"vat_rate_bps"`
+	Allergens          []string                  `json:"allergens"`
+	Dietary            []string                  `json:"dietary"`
+	Station            string                    `json:"station"`
+	PrepMinutes        int                       `json:"prep_minutes"`
+	InStock            bool                      `json:"in_stock"`
+	Enabled            bool                      `json:"enabled"`
+	SortOrder          int                       `json:"sort_order"`
+	HasPhoto           bool                      `json:"has_photo"`
+	ModifierGroupIDs   []string                  `json:"modifier_group_ids"`
+	ModifierGroups     []productModifierGroupDTO `json:"modifier_groups"`
+	AvailableFrom      *string                   `json:"available_from"`
+	AvailableUntil     *string                   `json:"available_until"`
+	AvailableDays      []int                     `json:"available_days"`
+	AvailableStartTime string                    `json:"available_start_time"`
+	AvailableEndTime   string                    `json:"available_end_time"`
+	DailySpecial       bool                      `json:"daily_special"`
+	SharedKey          *string                   `json:"shared_key"`
+	ArchivedAt         *time.Time                `json:"archived_at"`
+	CreatedAt          time.Time                 `json:"created_at"`
+	UpdatedAt          time.Time                 `json:"updated_at"`
 }
 
 type categoryDTO struct {
-	ID        string `json:"id"`
-	MenuID    string `json:"menu_id"`
-	NamePt    string `json:"name_pt"`
-	NameEn    string `json:"name_en"`
-	SortOrder int    `json:"sort_order"`
+	ID        string  `json:"id"`
+	MenuID    string  `json:"menu_id"`
+	ParentID  *string `json:"parent_id"`
+	NamePt    string  `json:"name_pt"`
+	NameEn    string  `json:"name_en"`
+	SortOrder int     `json:"sort_order"`
+}
+
+func toCategoryDTO(c sqlc.MenuCategory) categoryDTO {
+	return categoryDTO{
+		ID: c.ID.String(), MenuID: c.MenuID.String(), ParentID: optionalUUIDPtr(c.ParentID),
+		NamePt: c.NamePt, NameEn: c.NameEn, SortOrder: int(c.SortOrder),
+	}
 }
 
 type menuDetailDTO struct {
-	ID               string        `json:"id"`
-	RestaurantID     string        `json:"restaurant_id"`
-	Type             string        `json:"type"`
-	Name             string        `json:"name"`
-	Active           bool          `json:"active"`
-	Status           string        `json:"status"`
-	PublishedAt      *time.Time    `json:"published_at"`
-	PublishedVersion int           `json:"published_version"`
-	AvailableFrom    *string       `json:"available_from"`
-	AvailableUntil   *string       `json:"available_until"`
-	AvailableDays    []int         `json:"available_days"`
-	Categories       []categoryDTO `json:"categories"`
-	Products         []productDTO  `json:"products"`
-	CreatedAt        time.Time     `json:"created_at"`
-	UpdatedAt        time.Time     `json:"updated_at"`
+	ID             string        `json:"id"`
+	RestaurantID   string        `json:"restaurant_id"`
+	Type           string        `json:"type"`
+	Name           string        `json:"name"`
+	Active         bool          `json:"active"`
+	AvailableFrom  *string       `json:"available_from"`
+	AvailableUntil *string       `json:"available_until"`
+	AvailableDays  []int         `json:"available_days"`
+	Categories     []categoryDTO `json:"categories"`
+	Products       []productDTO  `json:"products"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 }
 
 func (s *server) productDTOFromFields(ctx context.Context, q *sqlc.Queries, fields sqlc.Product, hasPhoto bool) (productDTO, error) {
-	groupIDs, err := q.ListProductModifierGroupIDs(ctx, fields.ID)
+	groups, err := q.ListModifierGroupsForProduct(ctx, fields.ID)
 	if err != nil {
 		return productDTO{}, err
 	}
@@ -96,7 +119,8 @@ func (s *server) productDTOFromFields(ctx context.Context, q *sqlc.Queries, fiel
 		Enabled:            fields.Enabled,
 		SortOrder:          int(fields.SortOrder),
 		HasPhoto:           hasPhoto,
-		ModifierGroupIDs:   make([]string, 0, len(groupIDs)),
+		ModifierGroupIDs:   make([]string, 0, len(groups)),
+		ModifierGroups:     make([]productModifierGroupDTO, 0, len(groups)),
 		AvailableFrom:      formatOptionalDate(fields.AvailableFrom),
 		AvailableUntil:     formatOptionalDate(fields.AvailableUntil),
 		AvailableDays:      daysToInts(fields.AvailableDays),
@@ -117,8 +141,13 @@ func (s *server) productDTOFromFields(ctx context.Context, q *sqlc.Queries, fiel
 	if out.AvailableDays == nil {
 		out.AvailableDays = []int{}
 	}
-	for _, id := range groupIDs {
-		out.ModifierGroupIDs = append(out.ModifierGroupIDs, id.String())
+	for _, g := range groups {
+		out.ModifierGroupIDs = append(out.ModifierGroupIDs, g.ID.String())
+		out.ModifierGroups = append(out.ModifierGroups, productModifierGroupDTO{
+			ID: g.ID.String(), NamePt: g.NamePt, NameEn: g.NameEn,
+			Required: g.Required, MinSelections: int(g.MinSelections),
+			MaxSelections: int(g.MaxSelections), SortOrder: int(g.SortOrder),
+		})
 	}
 	return out, nil
 }
@@ -169,29 +198,24 @@ func (s *server) menuDetail(ctx context.Context, q *sqlc.Queries, menu sqlc.Menu
 		return menuDetailDTO{}, err
 	}
 	detail := menuDetailDTO{
-		ID:               menu.ID.String(),
-		RestaurantID:     menu.RestaurantID.String(),
-		Type:             menu.Type,
-		Name:             menu.Name,
-		Active:           menu.Active,
-		Status:           menu.Status,
-		PublishedAt:      optionalTime(menu.PublishedAt),
-		PublishedVersion: int(menu.PublishedVersion),
-		AvailableFrom:    formatOptionalDate(menu.AvailableFrom),
-		AvailableUntil:   formatOptionalDate(menu.AvailableUntil),
-		AvailableDays:    daysToInts(menu.AvailableDays),
-		Categories:       make([]categoryDTO, 0, len(cats)),
-		Products:         make([]productDTO, 0, len(products)),
-		CreatedAt:        menu.CreatedAt,
-		UpdatedAt:        menu.UpdatedAt,
+		ID:             menu.ID.String(),
+		RestaurantID:   menu.RestaurantID.String(),
+		Type:           menu.Type,
+		Name:           menu.Name,
+		Active:         menu.Active,
+		AvailableFrom:  formatOptionalDate(menu.AvailableFrom),
+		AvailableUntil: formatOptionalDate(menu.AvailableUntil),
+		AvailableDays:  daysToInts(menu.AvailableDays),
+		Categories:     make([]categoryDTO, 0, len(cats)),
+		Products:       make([]productDTO, 0, len(products)),
+		CreatedAt:      menu.CreatedAt,
+		UpdatedAt:      menu.UpdatedAt,
 	}
 	if detail.AvailableDays == nil {
 		detail.AvailableDays = []int{}
 	}
 	for _, c := range cats {
-		detail.Categories = append(detail.Categories, categoryDTO{
-			ID: c.ID.String(), MenuID: c.MenuID.String(), NamePt: c.NamePt, NameEn: c.NameEn, SortOrder: int(c.SortOrder),
-		})
+		detail.Categories = append(detail.Categories, toCategoryDTO(c))
 	}
 	for _, p := range products {
 		dto, err := s.productDTOFromListRow(ctx, q, p)
@@ -423,23 +447,45 @@ func (s *server) registerMenus(h huma.API) {
 				name = "Takeaway"
 			}
 		}
-		_, existingErr := s.q.GetMenuByRestaurantType(ctx, sqlc.GetMenuByRestaurantTypeParams{RestaurantID: restID, Type: menuType})
-		isNew := errors.Is(existingErr, pgx.ErrNoRows)
 		menu, err := s.q.UpsertMenu(ctx, sqlc.UpsertMenuParams{RestaurantID: restID, Type: menuType, Name: name})
 		if err != nil {
 			return nil, mapDBError(err, "")
-		}
-		if isNew {
-			menu, err = s.q.SetMenuStatus(ctx, sqlc.SetMenuStatusParams{ID: menu.ID, Status: "draft", PublishedVersion: 0})
-			if err != nil {
-				return nil, mapDBError(err, "")
-			}
 		}
 		detail, err := s.menuDetail(ctx, s.q, menu)
 		if err != nil {
 			return nil, errInternal(err)
 		}
 		return &struct{ Body menuDetailDTO }{Body: detail}, nil
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "deleteMenu",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/menus/{menuId}",
+		Summary:     "Delete a menu",
+		Tags:        []string{"menus"},
+	}, func(ctx context.Context, input *struct {
+		MenuID string `path:"menuId"`
+	}) (*struct{}, error) {
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		menuID, err := parseUUID(input.MenuID, "menuId")
+		if err != nil {
+			return nil, err
+		}
+		menu, err := s.menuRestaurantID(ctx, s.q, menuID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.authorizeRestaurant(ctx, user, menu.RestaurantID, adminRole...); err != nil {
+			return nil, err
+		}
+		if err := s.q.DeleteMenu(ctx, menuID); err != nil {
+			return nil, mapDBError(err, "")
+		}
+		return &struct{}{}, nil
 	})
 
 	huma.Register(h, huma.Operation{
@@ -483,8 +529,9 @@ func (s *server) registerMenus(h huma.API) {
 	}, func(ctx context.Context, input *struct {
 		MenuID string `path:"menuId"`
 		Body   struct {
-			NamePt string `json:"name_pt"`
-			NameEn string `json:"name_en"`
+			NamePt   string  `json:"name_pt"`
+			NameEn   string  `json:"name_en"`
+			ParentID *string `json:"parent_id,omitempty"`
 		}
 	}) (*struct{ Body categoryDTO }, error) {
 		user, err := s.requireAuth(ctx)
@@ -506,13 +553,17 @@ func (s *server) registerMenus(h huma.API) {
 		if namePT == "" {
 			return nil, errUnprocessable("name_pt is required")
 		}
-		cat, err := s.q.CreateCategory(ctx, sqlc.CreateCategoryParams{MenuID: menuID, NamePt: namePT, NameEn: trimmed(input.Body.NameEn)})
+		parentID, err := s.categoryParentForMenu(ctx, input.Body.ParentID, menuID, nil)
+		if err != nil {
+			return nil, err
+		}
+		cat, err := s.q.CreateCategory(ctx, sqlc.CreateCategoryParams{
+			MenuID: menuID, ParentID: parentID, NamePt: namePT, NameEn: trimmed(input.Body.NameEn),
+		})
 		if err != nil {
 			return nil, mapDBError(err, "")
 		}
-		return &struct{ Body categoryDTO }{Body: categoryDTO{
-			ID: cat.ID.String(), MenuID: cat.MenuID.String(), NamePt: cat.NamePt, NameEn: cat.NameEn, SortOrder: int(cat.SortOrder),
-		}}, nil
+		return &struct{ Body categoryDTO }{Body: toCategoryDTO(cat)}, nil
 	})
 
 	huma.Register(h, huma.Operation{
@@ -524,8 +575,9 @@ func (s *server) registerMenus(h huma.API) {
 	}, func(ctx context.Context, input *struct {
 		CategoryID string `path:"categoryId"`
 		Body       struct {
-			NamePt string `json:"name_pt"`
-			NameEn string `json:"name_en"`
+			NamePt   string  `json:"name_pt"`
+			NameEn   string  `json:"name_en"`
+			ParentID *string `json:"parent_id,omitempty"`
 		}
 	}) (*struct{ Body categoryDTO }, error) {
 		user, err := s.requireAuth(ctx)
@@ -551,20 +603,40 @@ func (s *server) registerMenus(h huma.API) {
 		if namePT == "" {
 			return nil, errUnprocessable("name_pt is required")
 		}
-		updated, err := s.q.UpdateCategory(ctx, sqlc.UpdateCategoryParams{ID: catID, NamePt: namePT, NameEn: trimmed(input.Body.NameEn)})
+		var parentID pgtype.UUID
+		updateParent := input.Body.ParentID != nil
+		if updateParent {
+			parentID, err = s.categoryParentForMenu(ctx, input.Body.ParentID, cat.MenuID, &catID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if _, err := q.UpdateCategory(ctx, sqlc.UpdateCategoryParams{ID: catID, NamePt: namePT, NameEn: trimmed(input.Body.NameEn)}); err != nil {
+				return err
+			}
+			if updateParent {
+				if _, err := q.SetCategoryParent(ctx, sqlc.SetCategoryParentParams{ID: catID, ParentID: parentID}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if txErr != nil {
+			return nil, mapDBError(txErr, "category not found")
+		}
+		updated, err := s.q.GetCategory(ctx, catID)
 		if err != nil {
 			return nil, mapDBError(err, "category not found")
 		}
-		return &struct{ Body categoryDTO }{Body: categoryDTO{
-			ID: updated.ID.String(), MenuID: updated.MenuID.String(), NamePt: updated.NamePt, NameEn: updated.NameEn, SortOrder: int(updated.SortOrder),
-		}}, nil
+		return &struct{ Body categoryDTO }{Body: toCategoryDTO(updated)}, nil
 	})
 
 	huma.Register(h, huma.Operation{
 		OperationID: "archiveCategory",
 		Method:      http.MethodDelete,
 		Path:        "/api/v1/categories/{categoryId}",
-		Summary:     "Archive a menu category",
+		Summary:     "Delete a menu category",
 		Tags:        []string{"menus"},
 	}, func(ctx context.Context, input *struct {
 		CategoryID string `path:"categoryId"`
@@ -588,8 +660,34 @@ func (s *server) registerMenus(h huma.API) {
 		if _, err := s.authorizeRestaurant(ctx, user, menu.RestaurantID, adminRole...); err != nil {
 			return nil, err
 		}
-		if _, err := s.q.ArchiveCategory(ctx, catID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, mapDBError(err, "")
+		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			cats, err := q.ListCategoriesByMenu(ctx, cat.MenuID)
+			if err != nil {
+				return err
+			}
+			toArchive := []uuid.UUID{catID}
+			for i := 0; i < len(toArchive); i++ {
+				current := toArchive[i]
+				for _, c := range cats {
+					if c.ParentID.Valid && uuid.UUID(c.ParentID.Bytes) == current {
+						toArchive = append(toArchive, c.ID)
+					}
+				}
+			}
+			seen := map[uuid.UUID]bool{}
+			for _, id := range toArchive {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				if err := q.DeleteCategory(ctx, id); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+			}
+			return nil
+		})
+		if txErr != nil {
+			return nil, mapDBError(txErr, "")
 		}
 		return &struct{}{}, nil
 	})
@@ -659,7 +757,7 @@ func (s *server) registerMenus(h huma.API) {
 		}
 		out := make([]categoryDTO, 0, len(rows))
 		for _, c := range rows {
-			out = append(out, categoryDTO{ID: c.ID.String(), MenuID: c.MenuID.String(), NamePt: c.NamePt, NameEn: c.NameEn, SortOrder: int(c.SortOrder)})
+			out = append(out, toCategoryDTO(c))
 		}
 		return &struct{ Body []categoryDTO }{Body: out}, nil
 	})
@@ -843,7 +941,7 @@ func (s *server) registerMenus(h huma.API) {
 		OperationID: "archiveProduct",
 		Method:      http.MethodDelete,
 		Path:        "/api/v1/products/{productId}",
-		Summary:     "Archive a product",
+		Summary:     "Delete a product",
 		Tags:        []string{"menus"},
 	}, func(ctx context.Context, input *struct {
 		ProductID string `path:"productId"`
@@ -867,7 +965,7 @@ func (s *server) registerMenus(h huma.API) {
 		if _, err := s.authorizeRestaurant(ctx, user, menu.RestaurantID, adminRole...); err != nil {
 			return nil, err
 		}
-		if _, err := s.q.ArchiveProduct(ctx, productID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := s.q.DeleteProduct(ctx, productID); err != nil {
 			return nil, mapDBError(err, "")
 		}
 		return &struct{}{}, nil
@@ -1041,13 +1139,14 @@ func (s *server) registerMenus(h huma.API) {
 			}); err != nil {
 				return err
 			}
-			groups, err := q.ListProductModifierGroupIDs(ctx, productID)
+			groups, err := q.ListModifierGroupsForProduct(ctx, productID)
 			if err != nil {
 				return err
 			}
-			for i, gid := range groups {
+			for i, g := range groups {
 				if err := q.InsertProductModifierGroup(ctx, sqlc.InsertProductModifierGroupParams{
-					ProductID: created.ID, GroupID: gid, SortOrder: int32(i),
+					ProductID: created.ID, GroupID: g.ID, SortOrder: int32(i),
+					Required: g.Required, MinSelections: g.MinSelections, MaxSelections: g.MaxSelections,
 				}); err != nil {
 					return err
 				}
@@ -1083,7 +1182,8 @@ func (s *server) registerMenus(h huma.API) {
 	}, func(ctx context.Context, input *struct {
 		ProductID string `path:"productId"`
 		Body      struct {
-			GroupIDs []string `json:"group_ids"`
+			GroupIDs []string                 `json:"group_ids,omitempty"`
+			Groups   []productGroupAssignment `json:"groups,omitempty"`
 		}
 	}) (*struct{ Body productDTO }, error) {
 		user, err := s.requireAuth(ctx)
@@ -1105,30 +1205,77 @@ func (s *server) registerMenus(h huma.API) {
 		if _, err := s.authorizeRestaurant(ctx, user, menu.RestaurantID, adminRole...); err != nil {
 			return nil, err
 		}
-		groupIDs := make([]uuid.UUID, 0, len(input.Body.GroupIDs))
+		type assignment struct {
+			group         sqlc.ModifierGroup
+			required      bool
+			minSelections int
+			maxSelections int
+		}
+		assignments := make([]assignment, 0, len(input.Body.Groups)+len(input.Body.GroupIDs))
 		seen := map[uuid.UUID]bool{}
-		for _, raw := range input.Body.GroupIDs {
-			gid, err := uuid.Parse(raw)
+		addAssignment := func(raw string, requiredOverride *bool, minOverride, maxOverride *int) error {
+			gid, err := uuid.Parse(strings.TrimSpace(raw))
 			if err != nil {
-				return nil, errUnprocessable("group_ids contains an invalid UUID")
+				return errUnprocessable("modifier group contains an invalid UUID")
 			}
 			if seen[gid] {
-				continue
+				return nil
 			}
-			seen[gid] = true
 			group, err := s.q.GetModifierGroup(ctx, gid)
 			if err != nil || group.RestaurantID != menu.RestaurantID || group.ArchivedAt.Valid {
-				return nil, errUnprocessable("modifier group not found for this restaurant")
+				return errUnprocessable("modifier group not found for this restaurant")
 			}
-			groupIDs = append(groupIDs, gid)
+			required := group.Required
+			if requiredOverride != nil {
+				required = *requiredOverride
+			}
+			minSelections := int(group.MinSelections)
+			if minOverride != nil {
+				minSelections = *minOverride
+			}
+			maxSelections := int(group.MaxSelections)
+			if maxOverride != nil {
+				maxSelections = *maxOverride
+			}
+			if minSelections < 0 {
+				return errUnprocessable("min_selections must be zero or greater")
+			}
+			if maxSelections < 1 {
+				return errUnprocessable("max_selections must be at least 1")
+			}
+			if minSelections > maxSelections {
+				return errUnprocessable("min_selections cannot exceed max_selections")
+			}
+			if required && minSelections < 1 {
+				return errUnprocessable("required groups need min_selections of at least 1")
+			}
+			seen[gid] = true
+			assignments = append(assignments, assignment{
+				group: group, required: required, minSelections: minSelections, maxSelections: maxSelections,
+			})
+			return nil
+		}
+		if len(input.Body.Groups) > 0 {
+			for _, g := range input.Body.Groups {
+				if err := addAssignment(g.GroupID, g.Required, g.MinSelections, g.MaxSelections); err != nil {
+					return nil, err
+				}
+			}
+		} else {
+			for _, raw := range input.Body.GroupIDs {
+				if err := addAssignment(raw, nil, nil, nil); err != nil {
+					return nil, err
+				}
+			}
 		}
 		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
 			if err := q.DeleteProductModifierGroups(ctx, productID); err != nil {
 				return err
 			}
-			for i, gid := range groupIDs {
+			for i, a := range assignments {
 				if err := q.InsertProductModifierGroup(ctx, sqlc.InsertProductModifierGroupParams{
-					ProductID: productID, GroupID: gid, SortOrder: int32(i),
+					ProductID: productID, GroupID: a.group.ID, SortOrder: int32(i),
+					Required: a.required, MinSelections: int32(a.minSelections), MaxSelections: int32(a.maxSelections),
 				}); err != nil {
 					return err
 				}
@@ -1378,7 +1525,7 @@ func (s *server) registerMenus(h huma.API) {
 			}); err != nil {
 				return err
 			}
-			var groups []uuid.UUID
+			var groups []sqlc.ListModifierGroupsForProductRow
 			for _, t := range targets {
 				created, err := q.CreateProduct(ctx, sqlc.CreateProductParams{
 					MenuID: t.menu.ID, CategoryID: t.cat, NamePt: source.NamePt, NameEn: source.NameEn,
@@ -1404,14 +1551,15 @@ func (s *server) registerMenus(h huma.API) {
 				}
 				if t.menu.RestaurantID == sourceMenu.RestaurantID {
 					if groups == nil {
-						groups, err = q.ListProductModifierGroupIDs(ctx, productID)
+						groups, err = q.ListModifierGroupsForProduct(ctx, productID)
 						if err != nil {
 							return err
 						}
 					}
-					for i, gid := range groups {
+					for i, g := range groups {
 						if err := q.InsertProductModifierGroup(ctx, sqlc.InsertProductModifierGroupParams{
-							ProductID: created.ID, GroupID: gid, SortOrder: int32(i),
+							ProductID: created.ID, GroupID: g.ID, SortOrder: int32(i),
+							Required: g.Required, MinSelections: g.MinSelections, MaxSelections: g.MaxSelections,
 						}); err != nil {
 							return err
 						}
@@ -1446,6 +1594,39 @@ func (s *server) registerMenus(h huma.API) {
 		}
 		return &struct{ Body []productDTO }{Body: out}, nil
 	})
+}
+
+// categoryParentForMenu validates a one-level parent category for a menu category.
+func (s *server) categoryParentForMenu(ctx context.Context, raw *string, menuID uuid.UUID, categoryID *uuid.UUID) (pgtype.UUID, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return pgtype.UUID{}, nil
+	}
+	parentID, err := uuid.Parse(strings.TrimSpace(*raw))
+	if err != nil {
+		return pgtype.UUID{}, errUnprocessable("parent_id must be a valid UUID")
+	}
+	if categoryID != nil && parentID == *categoryID {
+		return pgtype.UUID{}, errUnprocessable("a category cannot be its own parent")
+	}
+	parent, err := s.q.GetCategory(ctx, parentID)
+	if err != nil || parent.MenuID != menuID || parent.ArchivedAt.Valid {
+		return pgtype.UUID{}, errUnprocessable("parent category not found on this menu")
+	}
+	if parent.ParentID.Valid {
+		return pgtype.UUID{}, errUnprocessable("subcategories cannot have their own subcategories")
+	}
+	if categoryID != nil {
+		cats, err := s.q.ListCategoriesByMenu(ctx, menuID)
+		if err != nil {
+			return pgtype.UUID{}, errInternal(err)
+		}
+		for _, c := range cats {
+			if c.ParentID.Valid && uuid.UUID(c.ParentID.Bytes) == *categoryID {
+				return pgtype.UUID{}, errUnprocessable("a category with subcategories cannot become a subcategory")
+			}
+		}
+	}
+	return pgtype.UUID{Bytes: parentID, Valid: true}, nil
 }
 
 // categoryForMenu validates that the category (when set) belongs to the menu.

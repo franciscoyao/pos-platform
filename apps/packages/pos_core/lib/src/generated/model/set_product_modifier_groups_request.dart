@@ -14,21 +14,26 @@ class SetProductModifierGroupsRequest {
   /// Returns a new [SetProductModifierGroupsRequest] instance.
   SetProductModifierGroupsRequest({
     this.groupIds = const [],
+    this.groups = const [],
   });
 
   List<String>? groupIds;
 
+  List<ProductGroupAssignment>? groups;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is SetProductModifierGroupsRequest &&
-    _deepEquality.equals(other.groupIds, groupIds);
+    _deepEquality.equals(other.groupIds, groupIds) &&
+    _deepEquality.equals(other.groups, groups);
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
-    (groupIds == null ? 0 : groupIds!.hashCode);
+    (groupIds == null ? 0 : groupIds!.hashCode) +
+    (groups == null ? 0 : groups!.hashCode);
 
   @override
-  String toString() => 'SetProductModifierGroupsRequest[groupIds=$groupIds]';
+  String toString() => 'SetProductModifierGroupsRequest[groupIds=$groupIds, groups=$groups]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -36,6 +41,11 @@ class SetProductModifierGroupsRequest {
       json[r'group_ids'] = this.groupIds;
     } else {
       json[r'group_ids'] = null;
+    }
+    if (this.groups != null) {
+      json[r'groups'] = this.groups;
+    } else {
+      json[r'groups'] = null;
     }
     return json;
   }
@@ -51,7 +61,6 @@ class SetProductModifierGroupsRequest {
       // Note 1: the values aren't checked for validity beyond being non-null.
       // Note 2: this code is stripped in release mode!
       assert(() {
-        assert(json.containsKey(r'group_ids'), 'Required key "SetProductModifierGroupsRequest[group_ids]" is missing from JSON.');
         return true;
       }());
 
@@ -59,6 +68,7 @@ class SetProductModifierGroupsRequest {
         groupIds: json[r'group_ids'] is Iterable
             ? (json[r'group_ids'] as Iterable).cast<String>().toList(growable: false)
             : const [],
+        groups: ProductGroupAssignment.listFromJson(json[r'groups']),
       );
     }
     return null;
@@ -106,7 +116,6 @@ class SetProductModifierGroupsRequest {
 
   /// The list of required keys that must be present in a JSON.
   static const requiredKeys = <String>{
-    'group_ids',
   };
 }
 

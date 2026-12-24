@@ -133,7 +133,7 @@ func productAvailableNow(p sqlc.Product, now time.Time, loc *time.Location) bool
 }
 
 func menuAvailableNow(m sqlc.Menu, now time.Time, loc *time.Location) bool {
-	if m.Status != "published" || !m.Active {
+	if !m.Active {
 		return false
 	}
 	local := now.In(loc)

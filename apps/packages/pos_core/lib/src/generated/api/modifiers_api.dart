@@ -16,7 +16,7 @@ class ModifiersApi {
 
   final ApiClient apiClient;
 
-  /// Archive a modifier group
+  /// Delete a modifier group
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -50,7 +50,7 @@ class ModifiersApi {
     );
   }
 
-  /// Archive a modifier group
+  /// Delete a modifier group
   ///
   /// Parameters:
   ///

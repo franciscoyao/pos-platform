@@ -1,39 +1,54 @@
-import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pos_core/pos_core.dart';
 
 import '../state/admin_session.dart';
 import '../ui/ui_helpers.dart';
 
-String _menuStatusLabel(String status) {
-  switch (status) {
-    case 'published':
-      return 'Publicado';
-    case 'archived':
-      return 'Arquivado';
-    default:
-      return 'Rascunho';
-  }
+String _menuTabLabel(Map<String, dynamic> menu) {
+  final name = jsonString(menu, 'name');
+  final type = jsonString(menu, 'type') == 'takeaway' ? 'Takeaway' : 'Dine-In';
+  return name.toLowerCase() == type.toLowerCase() ? name : '$name · $type';
 }
 
-PosBadgeTone _menuStatusTone(String status) {
-  switch (status) {
-    case 'published':
-      return PosBadgeTone.success;
-    case 'archived':
-      return PosBadgeTone.warning;
-    default:
-      return PosBadgeTone.neutral;
-  }
+String _categoryPathName(
+  Map<String, dynamic> category,
+  List<Map<String, dynamic>> categories,
+) {
+  final parentId = jsonString(category, 'parent_id');
+  if (parentId.isEmpty) return jsonString(category, 'name_pt');
+  final parent = categories
+      .where((c) => jsonString(c, 'id') == parentId)
+      .firstOrNull;
+  return parent == null
+      ? jsonString(category, 'name_pt')
+      : '${jsonString(parent, 'name_pt')} › ${jsonString(category, 'name_pt')}';
 }
 
-String _formatMenuDate(String raw) {
-  final parsed = DateTime.tryParse(raw);
-  if (parsed == null) return raw;
-  final local = parsed.toLocal();
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${two(local.day)}/${two(local.month)}/${local.year} ${two(local.hour)}:${two(local.minute)}';
+List<Map<String, dynamic>> _flattenCategories(
+  List<Map<String, dynamic>> categories,
+) {
+  final parents = categories
+      .where((c) => jsonString(c, 'parent_id').isEmpty)
+      .toList();
+  final ordered = <Map<String, dynamic>>[];
+  final seen = <String>{};
+  for (final parent in parents) {
+    ordered.add(parent);
+    seen.add(jsonString(parent, 'id'));
+    for (final child in categories.where(
+      (c) => jsonString(c, 'parent_id') == jsonString(parent, 'id'),
+    )) {
+      ordered.add(child);
+      seen.add(jsonString(child, 'id'));
+    }
+  }
+  for (final category in categories) {
+    if (seen.add(jsonString(category, 'id'))) ordered.add(category);
+  }
+  return ordered;
 }
 
 class MenusPage extends StatefulWidget {
@@ -44,12 +59,19 @@ class MenusPage extends StatefulWidget {
   State<MenusPage> createState() => _MenusPageState();
 }
 
-class _MenusPageState extends State<MenusPage> {
+class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> {
   List<Map<String, dynamic>> _menus = [];
   List<Map<String, dynamic>> _groups = [];
   String? _menuId;
   bool _loading = true;
   String? _error;
+  int _loadSeq = 0;
+
+  String get _restaurantName {
+    final restaurant = widget.session.selectedRestaurant;
+    final name = restaurant == null ? '' : jsonString(restaurant, 'name');
+    return name.isEmpty ? 'Restaurante selecionado' : name;
+  }
 
   Map<String, dynamic>? get _menu {
     for (final m in _menus) {
@@ -76,30 +98,41 @@ class _MenusPageState extends State<MenusPage> {
     if (mounted) _load();
   }
 
-  Future<void> _load() async {
+  @override
+  Future<void> autoRefresh() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
     final rest = widget.session.selectedRestaurantId;
     if (rest == null) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final seq = ++_loadSeq;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait([
         widget.session.api.getJson('/api/v1/restaurants/$rest/menus'),
         widget.session.api.getJson('/api/v1/restaurants/$rest/modifier-groups'),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _menus = jsonMapList(results[0]);
         _groups = jsonMapList(results[1]);
+        _error = null;
         if (_menuId == null || !_menus.any((m) => m['id'] == _menuId)) {
           _menuId = _menus.isEmpty ? null : jsonString(_menus.first, 'id');
         }
       });
     } on PosApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = e.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -115,7 +148,11 @@ class _MenusPageState extends State<MenusPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Novo menu' : 'Renomear menu'),
+          title: Text(
+            existing == null
+                ? 'Novo menu · $_restaurantName'
+                : 'Renomear menu · $_restaurantName',
+          ),
           content: SizedBox(
             width: 420,
             child: Column(
@@ -174,8 +211,31 @@ class _MenusPageState extends State<MenusPage> {
 
   Future<void> _saveCategory(
     String menuId,
-    Map<String, dynamic>? existing,
-  ) async {
+    Map<String, dynamic>? existing, {
+    String? presetParentId,
+  }) async {
+    final menu = _menus.where((m) => m['id'] == menuId).firstOrNull;
+    final categories = jsonMapList(menu?['categories']);
+    final existingId = jsonString(existing ?? {}, 'id');
+    final hasChildren =
+        existingId.isNotEmpty &&
+        categories.any((c) => jsonString(c, 'parent_id') == existingId);
+    final parentCandidates = categories
+        .where(
+          (c) =>
+              jsonString(c, 'id') != existingId &&
+              jsonString(c, 'parent_id').isEmpty,
+        )
+        .toList();
+    var parentId = hasChildren
+        ? ''
+        : (jsonString(existing ?? {}, 'parent_id').isNotEmpty
+              ? jsonString(existing ?? {}, 'parent_id')
+              : (presetParentId ?? ''));
+    if (parentId.isNotEmpty &&
+        !parentCandidates.any((c) => jsonString(c, 'id') == parentId)) {
+      parentId = '';
+    }
     final namePt = TextEditingController(
       text: jsonString(existing ?? {}, 'name_pt'),
     );
@@ -187,15 +247,65 @@ class _MenusPageState extends State<MenusPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Nova categoria' : 'Editar categoria'),
+          title: Text(
+            existing == null
+                ? 'Nova categoria · $_restaurantName'
+                : 'Editar categoria · $_restaurantName',
+          ),
           content: SizedBox(
-            width: 420,
+            width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (error != null) PosErrorMessage(message: error!),
                 labeledField(label: 'Nome (PT)', controller: namePt),
                 labeledField(label: 'Nome (EN)', controller: nameEn),
+                if (hasChildren)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Esta categoria já tem subcategorias, por isso não pode passar a ser subcategoria.',
+                      style: TextStyle(
+                        color: PosColors.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  )
+                else ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: parentId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Categoria principal',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('Nenhuma (categoria principal)'),
+                      ),
+                      for (final parent in parentCandidates)
+                        DropdownMenuItem(
+                          value: jsonString(parent, 'id'),
+                          child: Text(jsonString(parent, 'name_pt')),
+                        ),
+                    ],
+                    onChanged: (v) => setLocal(() => parentId = v ?? ''),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'As subcategorias aparecem agrupadas dentro da categoria principal no menu do cliente.',
+                        style: TextStyle(
+                          color: PosColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -209,6 +319,7 @@ class _MenusPageState extends State<MenusPage> {
                 final body = {
                   'name_pt': namePt.text.trim(),
                   'name_en': nameEn.text.trim(),
+                  'parent_id': parentId,
                 };
                 try {
                   if (existing == null) {
@@ -238,20 +349,88 @@ class _MenusPageState extends State<MenusPage> {
 
   Future<void> _reorderCategories(
     Map<String, dynamic> menu,
-    int index,
+    String categoryId,
     int delta,
   ) async {
-    final categories = jsonMapList(menu['categories'])
-        .map((c) => jsonString(c, 'id'))
+    final all = jsonMapList(menu['categories']);
+    final parents = all
+        .where((c) => jsonString(c, 'parent_id').isEmpty)
         .toList();
+    final moved = all
+        .where((c) => jsonString(c, 'id') == categoryId)
+        .firstOrNull;
+    if (moved == null) return;
+    final parentId = jsonString(moved, 'parent_id');
+    final parentOrder = parents.map((c) => jsonString(c, 'id')).toList();
+    final childOrder = <String, List<String>>{
+      for (final parent in parents)
+        jsonString(parent, 'id'): all
+            .where(
+              (c) => jsonString(c, 'parent_id') == jsonString(parent, 'id'),
+            )
+            .map((c) => jsonString(c, 'id'))
+            .toList(),
+    };
+    final siblings = parentId.isEmpty
+        ? parentOrder
+        : (childOrder[parentId] ?? <String>[]);
+    final index = siblings.indexOf(categoryId);
     final target = index + delta;
-    if (target < 0 || target >= categories.length) return;
-    final moved = categories.removeAt(index);
-    categories.insert(target, moved);
+    if (index < 0 || target < 0 || target >= siblings.length) return;
+    final moving = siblings.removeAt(index);
+    siblings.insert(target, moving);
+    if (parentId.isNotEmpty) childOrder[parentId] = siblings;
+    final ordered = <String>[];
+    for (final id in parentOrder) {
+      ordered.add(id);
+      ordered.addAll(childOrder[id] ?? const []);
+    }
+    for (final category in all) {
+      final id = jsonString(category, 'id');
+      if (!ordered.contains(id)) ordered.add(id);
+    }
     try {
       await widget.session.api.putJson(
         '/api/v1/menus/${menu['id']}/categories/reorder',
-        body: {'category_ids': categories},
+        body: {'category_ids': ordered},
+      );
+      await _load();
+    } on PosApiException catch (e) {
+      showSnack(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _deleteMenu(Map<String, dynamic> menu) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Remover menu',
+      message:
+          'Remover o menu "${jsonString(menu, 'name')}"? Todas as categorias e produtos deste menu serão removidos. O histórico de pedidos é preservado.',
+      destructive: true,
+      confirmLabel: 'Remover',
+    );
+    if (!ok) return;
+    try {
+      await widget.session.api.deleteJson('/api/v1/menus/${menu['id']}');
+      await _load();
+    } on PosApiException catch (e) {
+      showSnack(context, e.message, error: true);
+    }
+  }
+
+  Future<void> _deleteGroup(Map<String, dynamic> group) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Remover grupo de opções',
+      message:
+          'Remover "${jsonString(group, 'name_pt')}"? Os produtos deixam de mostrar este grupo no site imediatamente.',
+      destructive: true,
+      confirmLabel: 'Remover',
+    );
+    if (!ok) return;
+    try {
+      await widget.session.api.deleteJson(
+        '/api/v1/modifier-groups/${group['id']}',
       );
       await _load();
     } on PosApiException catch (e) {
@@ -260,11 +439,13 @@ class _MenusPageState extends State<MenusPage> {
   }
 
   Future<void> _deleteCategory(Map<String, dynamic> category) async {
+    final isChild = jsonString(category, 'parent_id').isNotEmpty;
     final ok = await confirmDialog(
       context,
-      title: 'Remover categoria',
-      message:
-          'Remover "${jsonString(category, 'name_pt')}"? Os produtos arquivados mantêm o histórico.',
+      title: isChild ? 'Remover subcategoria' : 'Remover categoria',
+      message: isChild
+          ? 'Remover a subcategoria "${jsonString(category, 'name_pt')}"? Os produtos deste menu mantêm o histórico.'
+          : 'Remover "${jsonString(category, 'name_pt')}" e as suas subcategorias? Os produtos deste menu mantêm o histórico.',
       destructive: true,
       confirmLabel: 'Remover',
     );
@@ -324,7 +505,8 @@ class _MenusPageState extends State<MenusPage> {
         if (d is int) d else int.tryParse('$d') ?? -1,
     }..remove(-1);
     var dailySpecial = jsonBool(existing ?? {}, 'daily_special');
-    final photoPath = TextEditingController();
+    Uint8List? selectedPhotoBytes;
+    String? selectedPhotoName;
     final prepMinutes = TextEditingController(
       text: '${jsonInt(existing ?? {}, 'prep_minutes', 0)}',
     );
@@ -339,12 +521,82 @@ class _MenusPageState extends State<MenusPage> {
         : jsonBool(existing, 'in_stock', true);
     var enabled = existing == null ? true : jsonBool(existing, 'enabled', true);
     final groupIds = {...jsonStringList(existing?['modifier_group_ids'])};
+    final groupSettings = <String, Map<String, dynamic>>{};
+    for (final g in _groups) {
+      final gid = jsonString(g, 'id');
+      groupSettings[gid] = {
+        'required': jsonBool(g, 'required'),
+        'min_selections': jsonInt(g, 'min_selections', 0),
+        'max_selections': jsonInt(g, 'max_selections', 1),
+      };
+    }
+    for (final mg in jsonMapList(existing?['modifier_groups'])) {
+      final gid = jsonString(mg, 'id');
+      if (gid.isNotEmpty) {
+        groupSettings[gid] = {
+          'required': jsonBool(mg, 'required'),
+          'min_selections': jsonInt(mg, 'min_selections', 0),
+          'max_selections': jsonInt(mg, 'max_selections', 1),
+        };
+      }
+    }
+    final groupMinControllers = <String, TextEditingController>{
+      for (final entry in groupSettings.entries)
+        entry.key: TextEditingController(
+          text: '${entry.value['min_selections'] ?? 0}',
+        ),
+    };
+    final groupMaxControllers = <String, TextEditingController>{
+      for (final entry in groupSettings.entries)
+        entry.key: TextEditingController(
+          text: '${entry.value['max_selections'] ?? 1}',
+        ),
+    };
+    var photoChanged = false;
     String? error;
+    Future<void> pickProductPhoto(StateSetter setLocal) async {
+      try {
+        final file = await openFile(
+          acceptedTypeGroups: const [
+            XTypeGroup(
+              label: 'Imagens',
+              extensions: ['jpg', 'jpeg', 'png', 'webp'],
+              mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+            ),
+          ],
+          confirmButtonText: 'Escolher imagem',
+        );
+        if (file == null) return;
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) {
+          setLocal(() => error = 'O ficheiro selecionado está vazio.');
+          return;
+        }
+        if (bytes.length > 5 << 20) {
+          setLocal(() => error = 'A imagem deve ter no máximo 5 MB.');
+          return;
+        }
+        setLocal(() {
+          selectedPhotoBytes = bytes;
+          selectedPhotoName = file.name.trim().isEmpty
+              ? 'Imagem selecionada'
+              : file.name.trim();
+          error = null;
+        });
+      } catch (e) {
+        setLocal(() => error = errorText(e));
+      }
+    }
+
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Novo produto' : 'Editar produto'),
+          title: Text(
+            existing == null
+                ? 'Novo produto · $_restaurantName'
+                : 'Editar produto · $_restaurantName',
+          ),
           content: SizedBox(
             width: 620,
             child: SingleChildScrollView(
@@ -434,10 +686,10 @@ class _MenusPageState extends State<MenusPage> {
                               value: null,
                               child: Text('Sem categoria'),
                             ),
-                            for (final c in categories)
+                            for (final c in _flattenCategories(categories))
                               DropdownMenuItem<String?>(
                                 value: jsonString(c, 'id'),
-                                child: Text(jsonString(c, 'name_pt')),
+                                child: Text(_categoryPathName(c, categories)),
                               ),
                           ],
                           onChanged: (v) => setLocal(() => categoryId = v),
@@ -581,7 +833,7 @@ class _MenusPageState extends State<MenusPage> {
                             onChanged: (v) =>
                                 setLocal(() => enabled = v ?? true),
                           ),
-                          const Text('Publicado no site'),
+                          const Text('Visível no site'),
                         ],
                       ),
                       Row(
@@ -599,93 +851,256 @@ class _MenusPageState extends State<MenusPage> {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'Grupos de modificadores',
+                    'Opções do produto (acompanhamentos, bebidas, molhos)',
                     style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2, bottom: 4),
+                    child: Text(
+                      'Associe um ou mais grupos a este produto e defina, só para este produto, se o grupo é obrigatório e os limites de escolha. Produtos de takeaway e dine-in ficam independentes.',
+                      style: TextStyle(
+                        color: PosColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
                   ),
                   if (_groups.isEmpty)
                     const Text(
-                      'Ainda sem grupos de modificadores.',
+                      'Ainda sem grupos de opções. Crie-os abaixo na secção de grupos.',
                       style: TextStyle(
                         color: PosColors.textSecondary,
                         fontSize: 12.5,
                       ),
                     )
                   else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final g in _groups)
-                          FilterChip(
-                            label: Text(jsonString(g, 'name_pt')),
-                            selected: groupIds.contains(jsonString(g, 'id')),
-                            onSelected: (v) => setLocal(() {
-                              if (v) {
-                                groupIds.add(jsonString(g, 'id'));
-                              } else {
-                                groupIds.remove(jsonString(g, 'id'));
-                              }
-                            }),
-                          ),
-                      ],
-                    ),
+                    for (final g in _groups) ...[
+                      Builder(
+                        builder: (_) {
+                          final gid = jsonString(g, 'id');
+                          final selected = groupIds.contains(gid);
+                          final cfg = groupSettings[gid] ?? const {};
+                          final required = cfg['required'] == true;
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: PosColors.border),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Checkbox(
+                                      key: ValueKey('product-group-$gid-${existing?['id']}'),
+                                      value: selected,
+                                      onChanged: (v) => setLocal(() {
+                                        if (v == true) {
+                                          groupIds.add(gid);
+                                          groupSettings.putIfAbsent(
+                                            gid,
+                                            () => {
+                                              'required': jsonBool(g, 'required'),
+                                              'min_selections': jsonInt(g, 'min_selections', 0),
+                                              'max_selections': jsonInt(g, 'max_selections', 1),
+                                            },
+                                          );
+                                        } else {
+                                          groupIds.remove(gid);
+                                        }
+                                      }),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        jsonString(g, 'name_pt'),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (selected)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 36, top: 2),
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          key: ValueKey('product-group-required-$gid-${existing?['id']}'),
+                                          value: required,
+                                          onChanged: (v) => setLocal(() {
+                                            cfg['required'] = v ?? false;
+                                            if ((v ?? false) &&
+                                                (cfg['min_selections'] is! int ||
+                                                    (cfg['min_selections'] as int) < 1)) {
+                                              cfg['min_selections'] = 1;
+                                              groupMinControllers[gid]?.text = '1';
+                                            }
+                                          }),
+                                        ),
+                                        const Text(
+                                          'Obrigatório',
+                                          style: TextStyle(fontSize: 12.5),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        SizedBox(
+                                          width: 76,
+                                          child: TextFormField(
+                                            key: ValueKey('product-group-min-$gid-${existing?['id']}'),
+                                            controller: groupMinControllers[gid],
+                                            decoration: const InputDecoration(
+                                              labelText: 'Mín.',
+                                              isDense: true,
+                                            ),
+                                            keyboardType: TextInputType.number,
+                                            onChanged: (v) => setLocal(
+                                              () => cfg['min_selections'] =
+                                                  int.tryParse(v.trim()) ?? 0,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 76,
+                                          child: TextFormField(
+                                            key: ValueKey('product-group-max-$gid-${existing?['id']}'),
+                                            controller: groupMaxControllers[gid],
+                                            decoration: const InputDecoration(
+                                              labelText: 'Máx.',
+                                              isDense: true,
+                                            ),
+                                            keyboardType: TextInputType.number,
+                                            onChanged: (v) => setLocal(
+                                              () => cfg['max_selections'] =
+                                                  int.tryParse(v.trim()) ?? 1,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   const SizedBox(height: 12),
-                  if (existing != null && jsonBool(existing, 'has_photo'))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              '${widget.session.api.config.baseUrl}/api/v1/products/${existing['id']}/photo?size=thumb&v=${Uri.encodeQueryComponent(jsonString(existing, 'updated_at'))}',
-                              width: 80,
-                              height: 80,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Container(
-                                width: 80,
-                                height: 80,
-                                color: PosColors.border,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: selectedPhotoBytes != null
+                            ? Image.memory(
+                                selectedPhotoBytes!,
+                                width: 96,
+                                height: 96,
+                                fit: BoxFit.cover,
+                              )
+                            : existing != null && jsonBool(existing, 'has_photo')
+                            ? Image.network(
+                                '${widget.session.api.config.baseUrl}/api/v1/products/${existing['id']}/photo?size=thumb&v=${Uri.encodeQueryComponent(jsonString(existing, 'updated_at'))}',
+                                width: 96,
+                                height: 96,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Container(
+                                  width: 96,
+                                  height: 96,
+                                  color: PosColors.border,
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.broken_image_outlined,
+                                  ),
+                                ),
+                              )
+                            : Container(
+                                width: 96,
+                                height: 96,
+                                color: PosColors.border.withValues(alpha: 0.4),
                                 alignment: Alignment.center,
-                                child: const Icon(Icons.broken_image_outlined),
+                                child: const Icon(
+                                  Icons.image_outlined,
+                                  color: PosColors.textSecondary,
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              selectedPhotoBytes != null
+                                  ? (selectedPhotoName ??
+                                        'Nova imagem selecionada')
+                                  : existing != null &&
+                                        jsonBool(existing, 'has_photo')
+                                  ? 'Foto atual do produto'
+                                  : 'Sem foto do produto',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              'Foto atual otimizada (miniatura usada no painel).',
+                            const SizedBox(height: 2),
+                            const Text(
+                              'Selecione um ficheiro JPEG, PNG ou WebP até 5 MB. A miniatura é gerada automaticamente.',
                               style: TextStyle(
                                 color: PosColors.textSecondary,
                                 fontSize: 12.5,
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  key: const Key('product-photo-picker'),
+                                  onPressed: () => pickProductPhoto(setLocal),
+                                  icon: const Icon(Icons.upload_file_outlined),
+                                  label: Text(
+                                    selectedPhotoBytes != null
+                                        ? 'Escolher outra imagem'
+                                        : 'Carregar imagem',
+                                  ),
+                                ),
+                                if (selectedPhotoBytes != null)
+                                  TextButton(
+                                    onPressed: () => setLocal(() {
+                                      selectedPhotoBytes = null;
+                                      selectedPhotoName = null;
+                                    }),
+                                    child: const Text('Descartar seleção'),
+                                  ),
+                                if (selectedPhotoBytes == null &&
+                                    existing != null &&
+                                    jsonBool(existing, 'has_photo'))
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      try {
+                                        await widget.session.api.deleteJson(
+                                          '/api/v1/products/${existing['id']}/photo',
+                                        );
+                                        photoChanged = true;
+                                        if (ctx.mounted) {
+                                          Navigator.pop(ctx, true);
+                                        }
+                                      } on PosApiException catch (e) {
+                                        setLocal(() => error = e.message);
+                                      }
+                                    },
+                                    icon: const Icon(Icons.delete_outline),
+                                    label: const Text('Remover foto'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  labeledField(
-                    label: 'Foto (caminho local do ficheiro JPEG/PNG/WebP)',
-                    controller: photoPath,
-                    hint: existing != null && jsonBool(existing, 'has_photo')
-                        ? 'Já tem foto; indique um novo caminho para substituir'
-                        : '/caminho/foto.jpg',
+                    ],
                   ),
-                  if (existing != null && jsonBool(existing, 'has_photo'))
-                    TextButton.icon(
-                      onPressed: () async {
-                        try {
-                          await widget.session.api.deleteJson(
-                            '/api/v1/products/${existing['id']}/photo',
-                          );
-                          if (ctx.mounted) Navigator.pop(ctx, true);
-                        } on PosApiException catch (e) {
-                          setLocal(() => error = e.message);
-                        }
-                      },
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Remover foto'),
-                    ),
                 ],
               ),
             ),
@@ -713,7 +1128,7 @@ class _MenusPageState extends State<MenusPage> {
                   return;
                 }
                 final body = {
-                  'category_id': categoryId,
+                  'category_id': categoryId ?? '',
                   'name_pt': namePt.text.trim(),
                   'name_en': nameEn.text.trim(),
                   'description_pt': descPt.text.trim(),
@@ -750,12 +1165,52 @@ class _MenusPageState extends State<MenusPage> {
                       body: body,
                     );
                   }
+                  final groupPayload = <Map<String, dynamic>>[];
+                  for (final gid in groupIds) {
+                    final cfg = groupSettings[gid] ?? const {};
+                    final required = cfg['required'] == true;
+                    final minSel = cfg['min_selections'] is int
+                        ? cfg['min_selections'] as int
+                        : 0;
+                    final maxSel = cfg['max_selections'] is int
+                        ? cfg['max_selections'] as int
+                        : 1;
+                    final groupName = _groups
+                        .where((g) => jsonString(g, 'id') == gid)
+                        .map((g) => jsonString(g, 'name_pt'))
+                        .firstOrNull ?? 'opções';
+                    if (minSel < 0 || maxSel < 1 || minSel > maxSel) {
+                      setLocal(
+                        () => error =
+                            'Limites inválidos no grupo "$groupName": mínimo deve ser >= 0, máximo >= 1 e mínimo <= máximo.',
+                      );
+                      return;
+                    }
+                    if (required && minSel < 1) {
+                      setLocal(
+                        () => error =
+                            'O grupo obrigatório "$groupName" precisa de mínimo de pelo menos 1.',
+                      );
+                      return;
+                    }
+                    groupPayload.add({
+                      'group_id': gid,
+                      'required': required,
+                      'min_selections': minSel,
+                      'max_selections': maxSel,
+                    });
+                  }
                   await widget.session.api.putJson(
                     '/api/v1/products/$productId/modifier-groups',
-                    body: {'group_ids': groupIds.toList()},
+                    body: {'groups': groupPayload},
                   );
-                  if (photoPath.text.trim().isNotEmpty) {
-                    await _uploadPhoto(productId, photoPath.text.trim());
+                  if (selectedPhotoBytes != null) {
+                    await _uploadPhoto(
+                      productId,
+                      selectedPhotoBytes!,
+                      selectedPhotoName ?? '',
+                    );
+                    photoChanged = true;
                   }
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 } on PosApiException catch (e) {
@@ -770,15 +1225,23 @@ class _MenusPageState extends State<MenusPage> {
         ),
       ),
     );
-    if (saved == true) await _load();
+    if (saved == true) {
+      await _load();
+      if (photoChanged && mounted) {
+        showSnack(
+          context,
+          'Foto atualizada. O site já mostra a nova foto.',
+        );
+      }
+    }
   }
 
-  Future<void> _uploadPhoto(String productId, String path) async {
-    final file = File(path);
-    if (!await file.exists())
-      throw PosApiException('Ficheiro de foto não encontrado: $path');
-    final bytes = await file.readAsBytes();
-    final lower = path.toLowerCase();
+  Future<void> _uploadPhoto(
+    String productId,
+    Uint8List bytes,
+    String fileName,
+  ) async {
+    final lower = fileName.toLowerCase();
     final contentType = lower.endsWith('.png')
         ? 'image/png'
         : lower.endsWith('.webp')
@@ -812,7 +1275,9 @@ class _MenusPageState extends State<MenusPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Horário do menu "${jsonString(menu, 'name')}"'),
+          title: Text(
+            'Horário do menu "${jsonString(menu, 'name')}" · $_restaurantName',
+          ),
           content: SizedBox(
             width: 480,
             child: Column(
@@ -907,213 +1372,6 @@ class _MenusPageState extends State<MenusPage> {
       showSnack(context, 'Horário do menu atualizado.');
       await _load();
     }
-  }
-
-  Future<void> _publishMenu(Map<String, dynamic> menu) async {
-    final note = await promptText(
-      context,
-      title: 'Publicar menu "${jsonString(menu, 'name')}"',
-      label: 'Nota da versão (opcional)',
-    );
-    if (note == null) return;
-    try {
-      await widget.session.api.putJson(
-        '/api/v1/menus/${menu['id']}/status',
-        body: {'status': 'published', 'note': note},
-      );
-      if (!mounted) return;
-      showSnack(context, 'Menu publicado como nova versão.');
-      await _load();
-    } on PosApiException catch (e) {
-      if (mounted) showSnack(context, e.message, error: true);
-    }
-  }
-
-  Future<void> _setMenuStatus(Map<String, dynamic> menu, String status) async {
-    final isArchive = status == 'archived';
-    final isDraft = status == 'draft';
-    final ok = await confirmDialog(
-      context,
-      title: isArchive
-          ? 'Arquivar menu'
-          : isDraft
-          ? 'Passar menu a rascunho'
-          : 'Publicar menu',
-      message: isArchive
-          ? 'O menu deixa de aparecer no site e não aceita novos pedidos. Pode reabri-lo como rascunho mais tarde.'
-          : 'O menu deixa de aparecer no site e não aceita novos pedidos até ser publicado novamente. Os produtos e categorias permanecem guardados.',
-      confirmLabel: isArchive
-          ? 'Arquivar'
-          : isDraft
-          ? 'Passar a rascunho'
-          : 'Publicar',
-      destructive: isArchive,
-    );
-    if (!ok) return;
-    try {
-      await widget.session.api.putJson(
-        '/api/v1/menus/${menu['id']}/status',
-        body: {'status': status},
-      );
-      if (!mounted) return;
-      showSnack(context, 'Estado do menu atualizado.');
-      await _load();
-    } on PosApiException catch (e) {
-      if (mounted) showSnack(context, e.message, error: true);
-    }
-  }
-
-  Future<void> _showMenuVersions(Map<String, dynamic> menu) async {
-    List<Map<String, dynamic>> versions;
-    try {
-      versions = jsonMapList(
-        await widget.session.api.getJson(
-          '/api/v1/menus/${menu['id']}/versions',
-        ),
-      );
-    } on PosApiException catch (e) {
-      if (mounted) showSnack(context, e.message, error: true);
-      return;
-    }
-    if (!mounted) return;
-    final restoreVersion = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Versões de "${jsonString(menu, 'name')}"'),
-        content: SizedBox(
-          width: 520,
-          child: versions.isEmpty
-              ? const Text(
-                  'Ainda não existem versões publicadas. Publique o menu para criar a primeira versão.',
-                )
-              : ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 420),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: versions.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final v = versions[index];
-                      final version = jsonInt(v, 'version');
-                      final note = jsonString(v, 'note');
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          'Versão $version',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          '${_formatMenuDate(jsonString(v, 'created_at'))}${note.isEmpty ? '' : ' · $note'}',
-                        ),
-                        trailing: TextButton(
-                          onPressed: () => Navigator.pop(ctx, version),
-                          child: const Text('Restaurar'),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Fechar'),
-          ),
-        ],
-      ),
-    );
-    if (restoreVersion == null || restoreVersion <= 0) return;
-    if (!mounted) return;
-    final note = await promptText(
-      context,
-      title: 'Restaurar versão $restoreVersion',
-      label: 'Nota da nova versão (opcional)',
-    );
-    if (note == null) return;
-    try {
-      await widget.session.api.postJson(
-        '/api/v1/menus/${menu['id']}/versions/$restoreVersion/restore',
-        body: {'note': note},
-      );
-      if (!mounted) return;
-      showSnack(context, 'Versão $restoreVersion restaurada e publicada.');
-      await _load();
-    } on PosApiException catch (e) {
-      if (mounted) showSnack(context, e.message, error: true);
-    }
-  }
-
-  Widget _menuStatusPanel(BuildContext context, Map<String, dynamic> menu) {
-    final status = jsonString(menu, 'status', 'published').isEmpty
-        ? 'published'
-        : jsonString(menu, 'status', 'published');
-    final publishedVersion = jsonInt(menu, 'published_version');
-    final publishedAt = jsonString(menu, 'published_at');
-    final archived = status == 'archived';
-    return PosCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Estado de publicação',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              PosStatusBadge(
-                label: _menuStatusLabel(status),
-                tone: _menuStatusTone(status),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            publishedVersion > 0
-                ? 'Versão publicada v$publishedVersion${publishedAt.isEmpty ? '' : ' · ${_formatMenuDate(publishedAt)}'}'
-                : 'Ainda sem versão publicada.',
-            style: const TextStyle(color: PosColors.textSecondary),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (status != 'published')
-                PosButton(
-                  label: 'Publicar',
-                  icon: Icons.publish_rounded,
-                  onPressed: () => _publishMenu(menu),
-                ),
-              if (status != 'draft')
-                TextButton.icon(
-                  onPressed: () => _setMenuStatus(menu, 'draft'),
-                  icon: Icon(
-                    archived
-                        ? Icons.unarchive_outlined
-                        : Icons.edit_note_rounded,
-                  ),
-                  label: Text(
-                    archived ? 'Reabrir como rascunho' : 'Passar a rascunho',
-                  ),
-                ),
-              if (status != 'archived')
-                TextButton.icon(
-                  onPressed: () => _setMenuStatus(menu, 'archived'),
-                  icon: const Icon(Icons.archive_outlined),
-                  label: const Text('Arquivar'),
-                ),
-              TextButton.icon(
-                onPressed: () => _showMenuVersions(menu),
-                icon: const Icon(Icons.history_rounded),
-                label: const Text('Versões'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _bulkPrices(Map<String, dynamic> menu) async {
@@ -1453,7 +1711,9 @@ class _MenusPageState extends State<MenusPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(
-            existing == null ? 'Novo grupo de modificadores' : 'Editar grupo',
+            existing == null
+                ? 'Novo grupo de opções'
+                : 'Editar grupo de opções',
           ),
           content: SizedBox(
             width: 560,
@@ -1648,6 +1908,38 @@ class _MenusPageState extends State<MenusPage> {
     if (saved == true) await _load();
   }
 
+  Widget _restaurantSelector(
+    String selectedId,
+    List<Map<String, dynamic>> restaurants,
+  ) {
+    return InputDecorator(
+      decoration: const InputDecoration(labelText: 'Restaurante', isDense: true),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          key: const Key('menus-restaurant-selector'),
+          value: selectedId,
+          isDense: true,
+          isExpanded: true,
+          items: [
+            for (final r in restaurants)
+              DropdownMenuItem(
+                value: jsonString(r, 'id'),
+                child: Text(
+                  jsonString(r, 'name'),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: (value) {
+            if (value != null && value != widget.session.selectedRestaurantId) {
+              widget.session.selectRestaurant(value);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final rest = widget.session.selectedRestaurantId;
@@ -1661,6 +1953,16 @@ class _MenusPageState extends State<MenusPage> {
         ),
       );
     }
+    final activeRestaurants = widget.session.restaurants
+        .where((r) => !jsonBool(r, 'archived'))
+        .toList();
+    final selectedId = activeRestaurants.any(
+      (r) => jsonString(r, 'id') == rest,
+    )
+        ? rest
+        : (activeRestaurants.isEmpty
+              ? rest
+              : jsonString(activeRestaurants.first, 'id'));
     final menu = _menu;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1669,7 +1971,7 @@ class _MenusPageState extends State<MenusPage> {
         children: [
           PosPageHeader(
             title: 'Menus e produtos',
-            subtitle: 'Menus Dine-In e Takeaway, categorias, produtos, modificadores e preços independentes.',
+            subtitle: 'Menus Dine-In e Takeaway, categorias e subcategorias, produtos, grupos de opções e preços independentes.',
             trailing: Wrap(
               spacing: 8,
               children: [
@@ -1686,6 +1988,79 @@ class _MenusPageState extends State<MenusPage> {
                     onPressed: () => _editProduct(menu, null),
                   ),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          PosCard(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final info = Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: PosColors.blue.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.storefront_outlined,
+                        color: PosColors.blue,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'RESTAURANTE ATUAL',
+                            style: TextStyle(
+                              fontSize: 11,
+                              letterSpacing: 0.8,
+                              fontWeight: FontWeight.w700,
+                              color: PosColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _restaurantName,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Os menus e produtos abaixo pertencem a este restaurante. As alterações são guardadas diretamente no backend e aparecem imediatamente no site. Não existem versões nem rascunhos.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: PosColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+                if (activeRestaurants.isEmpty) return info;
+                final narrow = constraints.maxWidth < 640;
+                final selector = SizedBox(
+                  width: narrow ? constraints.maxWidth : 260,
+                  child: _restaurantSelector(selectedId, activeRestaurants),
+                );
+                if (narrow) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [info, const SizedBox(height: 12), selector],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: info),
+                    const SizedBox(width: 16),
+                    selector,
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 16),
@@ -1709,9 +2084,7 @@ class _MenusPageState extends State<MenusPage> {
               children: [
                 for (final m in _menus)
                   ChoiceChip(
-                    label: Text(
-                      '${jsonString(m, 'name')} (${jsonString(m, 'type') == 'takeaway' ? 'Takeaway' : 'Dine-In'}) · ${_menuStatusLabel(jsonString(m, 'status', 'published'))}',
-                    ),
+                    label: Text(_menuTabLabel(m)),
                     selected: jsonString(m, 'id') == _menuId,
                     onSelected: (_) =>
                         setState(() => _menuId = jsonString(m, 'id')),
@@ -1733,12 +2106,19 @@ class _MenusPageState extends State<MenusPage> {
                     icon: const Icon(Icons.schedule_rounded),
                     label: const Text('Horário do menu'),
                   ),
+                  TextButton.icon(
+                    key: ValueKey('delete-menu-${jsonString(menu, 'id')}'),
+                    onPressed: () => _deleteMenu(menu),
+                    style: TextButton.styleFrom(
+                      foregroundColor: PosColors.error,
+                    ),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Remover menu'),
+                  ),
                 ],
               ),
             const SizedBox(height: 8),
             if (menu != null) ...[
-              _menuStatusPanel(context, menu),
-              const SizedBox(height: 16),
               _menuBody(context, menu),
             ],
           ],
@@ -1747,7 +2127,7 @@ class _MenusPageState extends State<MenusPage> {
             children: [
               Expanded(
                 child: Text(
-                  'Grupos de modificadores',
+                  'Grupos de opções (acompanhamentos, bebidas, molhos)',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
@@ -1759,10 +2139,15 @@ class _MenusPageState extends State<MenusPage> {
               ),
             ],
           ),
+          const SizedBox(height: 4),
+          const Text(
+            'Crie grupos reutilizáveis (ex.: Acompanhamentos, Bebidas, Molhos) e associe-os a cada produto no diálogo do produto. O obrigatório e os limites podem ser definidos por produto; os valores do grupo servem de padrão inicial.',
+            style: TextStyle(color: PosColors.textSecondary, fontSize: 12.5),
+          ),
           const SizedBox(height: 8),
           if (_groups.isEmpty)
             const Text(
-              'Ainda sem grupos de modificadores.',
+              'Ainda sem grupos de opções.',
               style: TextStyle(color: PosColors.textSecondary),
             )
           else
@@ -1809,6 +2194,11 @@ class _MenusPageState extends State<MenusPage> {
                         icon: const Icon(Icons.edit_outlined),
                         onPressed: () => _saveGroup(g),
                       ),
+                      IconButton(
+                        tooltip: 'Remover grupo',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _deleteGroup(g),
+                      ),
                     ],
                   ),
                 ),
@@ -1818,14 +2208,116 @@ class _MenusPageState extends State<MenusPage> {
     );
   }
 
+  Widget _categoryRow(
+    BuildContext context,
+    Map<String, dynamic> menu,
+    List<Map<String, dynamic>> categories,
+    Map<String, dynamic> category,
+  ) {
+    final categoryId = jsonString(category, 'id');
+    final parentId = jsonString(category, 'parent_id');
+    final isChild = parentId.isNotEmpty;
+    final siblings = isChild
+        ? categories
+              .where((c) => jsonString(c, 'parent_id') == parentId)
+              .toList()
+        : categories.where((c) => jsonString(c, 'parent_id').isEmpty).toList();
+    final siblingIndex = siblings.indexWhere(
+      (c) => jsonString(c, 'id') == categoryId,
+    );
+    final parent = isChild
+        ? categories.where((c) => jsonString(c, 'id') == parentId).firstOrNull
+        : null;
+    final menuId = jsonString(menu, 'id');
+    return ListTile(
+      contentPadding: EdgeInsets.only(left: isChild ? 28 : 0),
+      dense: true,
+      leading: Icon(
+        isChild ? Icons.subdirectory_arrow_right : Icons.folder_outlined,
+        size: 20,
+        color: PosColors.textSecondary,
+      ),
+      title: Text(
+        '${jsonString(category, 'name_pt')} · ${jsonString(category, 'name_en')}',
+        style: TextStyle(
+          fontWeight: isChild ? FontWeight.w500 : FontWeight.w600,
+        ),
+      ),
+      subtitle: parent == null
+          ? null
+          : Text(
+              'Subcategoria de ${jsonString(parent, 'name_pt')}',
+              style: const TextStyle(fontSize: 12),
+            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!isChild)
+            IconButton(
+              tooltip: 'Adicionar subcategoria',
+              icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+              onPressed: () =>
+                  _saveCategory(menuId, null, presetParentId: categoryId),
+            ),
+          IconButton(
+            tooltip: 'Subir',
+            icon: const Icon(Icons.arrow_upward, size: 18),
+            onPressed: siblingIndex <= 0
+                ? null
+                : () => _reorderCategories(menu, categoryId, -1),
+          ),
+          IconButton(
+            tooltip: 'Descer',
+            icon: const Icon(Icons.arrow_downward, size: 18),
+            onPressed: siblingIndex < 0 || siblingIndex >= siblings.length - 1
+                ? null
+                : () => _reorderCategories(menu, categoryId, 1),
+          ),
+          TextButton.icon(
+            key: ValueKey('edit-category-$categoryId'),
+            onPressed: () => _saveCategory(menuId, category),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(isChild ? 'Editar subcategoria' : 'Editar categoria'),
+          ),
+          IconButton(
+            tooltip: isChild ? 'Remover subcategoria' : 'Remover categoria',
+            icon: const Icon(Icons.delete_outline, size: 18),
+            onPressed: () => _deleteCategory(category),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _menuBody(BuildContext context, Map<String, dynamic> menu) {
     final categories = jsonMapList(menu['categories']);
+    final orderedCategories = _flattenCategories(categories);
     final products = jsonMapList(menu['products'])
         .where((p) => p['archived_at'] == null)
         .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.storefront_outlined,
+              size: 18,
+              color: PosColors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'A editar o menu "${jsonString(menu, 'name')}" de $_restaurantName',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: PosColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
         PosCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1848,50 +2340,12 @@ class _MenusPageState extends State<MenusPage> {
               ),
               if (categories.isEmpty)
                 const Text(
-                  'Sem categorias. Crie uma para organizar os produtos.',
+                  'Sem categorias. Crie uma categoria principal e, se precisar, subcategorias dentro dela.',
                   style: TextStyle(color: PosColors.textSecondary),
                 )
               else
-                for (var i = 0; i < categories.length; i++)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      '${jsonString(categories[i], 'name_pt')} · ${jsonString(categories[i], 'name_en')}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Subir',
-                          icon: const Icon(Icons.arrow_upward, size: 18),
-                          onPressed: i == 0
-                              ? null
-                              : () => _reorderCategories(menu, i, -1),
-                        ),
-                        IconButton(
-                          tooltip: 'Descer',
-                          icon: const Icon(Icons.arrow_downward, size: 18),
-                          onPressed: i == categories.length - 1
-                              ? null
-                              : () => _reorderCategories(menu, i, 1),
-                        ),
-                        IconButton(
-                          tooltip: 'Editar',
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          onPressed: () => _saveCategory(
-                            jsonString(menu, 'id'),
-                            categories[i],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Remover',
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () => _deleteCategory(categories[i]),
-                        ),
-                      ],
-                    ),
-                  ),
+                for (final category in orderedCategories)
+                  _categoryRow(context, menu, categories, category),
             ],
           ),
         ),
@@ -1940,10 +2394,11 @@ class _MenusPageState extends State<MenusPage> {
   }
 
   Widget _productRow(BuildContext context, Map<String, dynamic> p) {
+    final productCategories = jsonMapList(_menu?['categories']);
     final categoryName =
-        jsonMapList(_menu?['categories'])
-            .where((c) => c['id'] == p['category_id'])
-            .map((c) => jsonString(c, 'name_pt'))
+        productCategories
+            .where((c) => jsonString(c, 'id') == p['category_id'])
+            .map((c) => _categoryPathName(c, productCategories))
             .firstOrNull ??
         'Sem categoria';
     return Container(
@@ -2001,7 +2456,7 @@ class _MenusPageState extends State<MenusPage> {
                     const SizedBox(width: 8),
                     if (jsonBool(p, 'enabled', true))
                       const PosStatusBadge(
-                        label: 'Publicado',
+                        label: 'Visível',
                         tone: PosBadgeTone.success,
                       )
                     else
@@ -2072,10 +2527,11 @@ class _MenusPageState extends State<MenusPage> {
           Wrap(
             spacing: 2,
             children: [
-              IconButton(
-                tooltip: 'Editar',
-                icon: const Icon(Icons.edit_outlined),
+              TextButton.icon(
+                key: ValueKey('edit-product-${jsonString(p, 'id')}'),
                 onPressed: () => _editProduct(_menu!, p),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Editar produto'),
               ),
               IconButton(
                 tooltip: 'Clonar para outro menu',
@@ -2126,16 +2582,16 @@ class _MenusPageState extends State<MenusPage> {
                 },
               ),
               IconButton(
-                tooltip: 'Arquivar produto',
-                icon: const Icon(Icons.archive_outlined),
+                tooltip: 'Remover produto',
+                icon: const Icon(Icons.delete_outline),
                 onPressed: () async {
                   final ok = await confirmDialog(
                     context,
-                    title: 'Arquivar produto',
+                    title: 'Remover produto',
                     message:
-                        'Arquivar "${jsonString(p, 'name_pt')}"? O histórico é preservado.',
+                        'Remover "${jsonString(p, 'name_pt')}"? O histórico de pedidos é preservado.',
                     destructive: true,
-                    confirmLabel: 'Arquivar',
+                    confirmLabel: 'Remover',
                   );
                   if (!ok) return;
                   try {

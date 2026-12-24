@@ -559,6 +559,24 @@ func (q *Queries) DeleteRestaurantMedia(ctx context.Context, arg DeleteRestauran
 	return err
 }
 
+const deleteServicePause = `-- name: DeleteServicePause :execrows
+DELETE FROM restaurant_service_pauses
+WHERE id = $1 AND restaurant_id = $2
+`
+
+type DeleteServicePauseParams struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) DeleteServicePause(ctx context.Context, arg DeleteServicePauseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteServicePause, arg.ID, arg.RestaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const endServicePause = `-- name: EndServicePause :one
 UPDATE restaurant_service_pauses
 SET ended_at = now()
@@ -1215,6 +1233,60 @@ func (q *Queries) ListServicePauses(ctx context.Context, restaurantID uuid.UUID)
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreRestaurant = `-- name: RestoreRestaurant :one
+UPDATE restaurants
+SET archived_at = NULL, updated_at = now()
+WHERE id = $1 AND archived_at IS NOT NULL
+RETURNING id, organization_id, name, created_at, updated_at, address, phone, email, currency, timezone, takeaway_enabled, reservations_enabled, qr_ordering_enabled, archived_at, logo_url, pickup_lead_minutes, pickup_slot_minutes, pickup_max_orders_per_slot, pickup_max_ahead_days, customer_orders_require_approval, qr_orders_require_approval, reservation_duration_minutes, reservation_buffer_minutes, reservation_slot_minutes, reservation_max_ahead_days, reservation_min_party_size, reservation_max_party_size, reservations_require_approval, description_pt, description_en, about_pt, about_en, website_url, map_url, hours_pending, hours_note_pt, hours_note_en, website_published, estimated_prep_minutes
+`
+
+func (q *Queries) RestoreRestaurant(ctx context.Context, id uuid.UUID) (Restaurant, error) {
+	row := q.db.QueryRow(ctx, restoreRestaurant, id)
+	var i Restaurant
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Address,
+		&i.Phone,
+		&i.Email,
+		&i.Currency,
+		&i.Timezone,
+		&i.TakeawayEnabled,
+		&i.ReservationsEnabled,
+		&i.QrOrderingEnabled,
+		&i.ArchivedAt,
+		&i.LogoUrl,
+		&i.PickupLeadMinutes,
+		&i.PickupSlotMinutes,
+		&i.PickupMaxOrdersPerSlot,
+		&i.PickupMaxAheadDays,
+		&i.CustomerOrdersRequireApproval,
+		&i.QrOrdersRequireApproval,
+		&i.ReservationDurationMinutes,
+		&i.ReservationBufferMinutes,
+		&i.ReservationSlotMinutes,
+		&i.ReservationMaxAheadDays,
+		&i.ReservationMinPartySize,
+		&i.ReservationMaxPartySize,
+		&i.ReservationsRequireApproval,
+		&i.DescriptionPt,
+		&i.DescriptionEn,
+		&i.AboutPt,
+		&i.AboutEn,
+		&i.WebsiteUrl,
+		&i.MapUrl,
+		&i.HoursPending,
+		&i.HoursNotePt,
+		&i.HoursNoteEn,
+		&i.WebsitePublished,
+		&i.EstimatedPrepMinutes,
+	)
+	return i, err
 }
 
 const updateRestaurant = `-- name: UpdateRestaurant :one

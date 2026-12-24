@@ -17,6 +17,7 @@ class CategoryDTO {
     required this.menuId,
     required this.nameEn,
     required this.namePt,
+    required this.parentId,
     required this.sortOrder,
   });
 
@@ -28,6 +29,8 @@ class CategoryDTO {
 
   String namePt;
 
+  String? parentId;
+
   int sortOrder;
 
   @override
@@ -36,6 +39,7 @@ class CategoryDTO {
     other.menuId == menuId &&
     other.nameEn == nameEn &&
     other.namePt == namePt &&
+    other.parentId == parentId &&
     other.sortOrder == sortOrder;
 
   @override
@@ -45,10 +49,11 @@ class CategoryDTO {
     (menuId.hashCode) +
     (nameEn.hashCode) +
     (namePt.hashCode) +
+    (parentId == null ? 0 : parentId!.hashCode) +
     (sortOrder.hashCode);
 
   @override
-  String toString() => 'CategoryDTO[id=$id, menuId=$menuId, nameEn=$nameEn, namePt=$namePt, sortOrder=$sortOrder]';
+  String toString() => 'CategoryDTO[id=$id, menuId=$menuId, nameEn=$nameEn, namePt=$namePt, parentId=$parentId, sortOrder=$sortOrder]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -56,6 +61,11 @@ class CategoryDTO {
       json[r'menu_id'] = this.menuId;
       json[r'name_en'] = this.nameEn;
       json[r'name_pt'] = this.namePt;
+    if (this.parentId != null) {
+      json[r'parent_id'] = this.parentId;
+    } else {
+      json[r'parent_id'] = null;
+    }
       json[r'sort_order'] = this.sortOrder;
     return json;
   }
@@ -79,6 +89,7 @@ class CategoryDTO {
         assert(json[r'name_en'] != null, 'Required key "CategoryDTO[name_en]" has a null value in JSON.');
         assert(json.containsKey(r'name_pt'), 'Required key "CategoryDTO[name_pt]" is missing from JSON.');
         assert(json[r'name_pt'] != null, 'Required key "CategoryDTO[name_pt]" has a null value in JSON.');
+        assert(json.containsKey(r'parent_id'), 'Required key "CategoryDTO[parent_id]" is missing from JSON.');
         assert(json.containsKey(r'sort_order'), 'Required key "CategoryDTO[sort_order]" is missing from JSON.');
         assert(json[r'sort_order'] != null, 'Required key "CategoryDTO[sort_order]" has a null value in JSON.');
         return true;
@@ -89,6 +100,7 @@ class CategoryDTO {
         menuId: mapValueOfType<String>(json, r'menu_id')!,
         nameEn: mapValueOfType<String>(json, r'name_en')!,
         namePt: mapValueOfType<String>(json, r'name_pt')!,
+        parentId: mapValueOfType<String>(json, r'parent_id'),
         sortOrder: mapValueOfType<int>(json, r'sort_order')!,
       );
     }
@@ -141,6 +153,7 @@ class CategoryDTO {
     'menu_id',
     'name_en',
     'name_pt',
+    'parent_id',
     'sort_order',
   };
 }

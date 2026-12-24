@@ -20,6 +20,7 @@ class CustomerOrderDTO {
     required this.channel,
     required this.collectedAt,
     required this.createdAt,
+    required this.customerEmail,
     required this.customerName,
     required this.customerPhone,
     required this.estimatedPickupAt,
@@ -53,6 +54,8 @@ class CustomerOrderDTO {
   DateTime? collectedAt;
 
   DateTime createdAt;
+
+  String customerEmail;
 
   String customerName;
 
@@ -99,6 +102,7 @@ class CustomerOrderDTO {
     other.channel == channel &&
     other.collectedAt == collectedAt &&
     other.createdAt == createdAt &&
+    other.customerEmail == customerEmail &&
     other.customerName == customerName &&
     other.customerPhone == customerPhone &&
     other.estimatedPickupAt == estimatedPickupAt &&
@@ -128,6 +132,7 @@ class CustomerOrderDTO {
     (channel.hashCode) +
     (collectedAt == null ? 0 : collectedAt!.hashCode) +
     (createdAt.hashCode) +
+    (customerEmail.hashCode) +
     (customerName.hashCode) +
     (customerPhone.hashCode) +
     (estimatedPickupAt == null ? 0 : estimatedPickupAt!.hashCode) +
@@ -148,7 +153,7 @@ class CustomerOrderDTO {
     (updatedAt.hashCode);
 
   @override
-  String toString() => 'CustomerOrderDTO[acceptedAt=$acceptedAt, billId=$billId, billPaidCents=$billPaidCents, billTotalCents=$billTotalCents, channel=$channel, collectedAt=$collectedAt, createdAt=$createdAt, customerName=$customerName, customerPhone=$customerPhone, estimatedPickupAt=$estimatedPickupAt, id=$id, items=$items, noShow=$noShow, notes=$notes, pickupAt=$pickupAt, pickupNumber=$pickupNumber, reference=$reference, rejectionReason=$rejectionReason, restaurantId=$restaurantId, roundNumber=$roundNumber, sessionId=$sessionId, status=$status, tableLabel=$tableLabel, totalCents=$totalCents, updatedAt=$updatedAt]';
+  String toString() => 'CustomerOrderDTO[acceptedAt=$acceptedAt, billId=$billId, billPaidCents=$billPaidCents, billTotalCents=$billTotalCents, channel=$channel, collectedAt=$collectedAt, createdAt=$createdAt, customerEmail=$customerEmail, customerName=$customerName, customerPhone=$customerPhone, estimatedPickupAt=$estimatedPickupAt, id=$id, items=$items, noShow=$noShow, notes=$notes, pickupAt=$pickupAt, pickupNumber=$pickupNumber, reference=$reference, rejectionReason=$rejectionReason, restaurantId=$restaurantId, roundNumber=$roundNumber, sessionId=$sessionId, status=$status, tableLabel=$tableLabel, totalCents=$totalCents, updatedAt=$updatedAt]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -171,6 +176,7 @@ class CustomerOrderDTO {
       json[r'collected_at'] = null;
     }
       json[r'created_at'] = this.createdAt.toUtc().toIso8601String();
+      json[r'customer_email'] = this.customerEmail;
       json[r'customer_name'] = this.customerName;
       json[r'customer_phone'] = this.customerPhone;
     if (this.estimatedPickupAt != null) {
@@ -234,6 +240,8 @@ class CustomerOrderDTO {
         assert(json.containsKey(r'collected_at'), 'Required key "CustomerOrderDTO[collected_at]" is missing from JSON.');
         assert(json.containsKey(r'created_at'), 'Required key "CustomerOrderDTO[created_at]" is missing from JSON.');
         assert(json[r'created_at'] != null, 'Required key "CustomerOrderDTO[created_at]" has a null value in JSON.');
+        assert(json.containsKey(r'customer_email'), 'Required key "CustomerOrderDTO[customer_email]" is missing from JSON.');
+        assert(json[r'customer_email'] != null, 'Required key "CustomerOrderDTO[customer_email]" has a null value in JSON.');
         assert(json.containsKey(r'customer_name'), 'Required key "CustomerOrderDTO[customer_name]" is missing from JSON.');
         assert(json[r'customer_name'] != null, 'Required key "CustomerOrderDTO[customer_name]" has a null value in JSON.');
         assert(json.containsKey(r'customer_phone'), 'Required key "CustomerOrderDTO[customer_phone]" is missing from JSON.');
@@ -276,6 +284,7 @@ class CustomerOrderDTO {
         channel: mapValueOfType<String>(json, r'channel')!,
         collectedAt: mapDateTime(json, r'collected_at', r''),
         createdAt: mapDateTime(json, r'created_at', r'')!,
+        customerEmail: mapValueOfType<String>(json, r'customer_email')!,
         customerName: mapValueOfType<String>(json, r'customer_name')!,
         customerPhone: mapValueOfType<String>(json, r'customer_phone')!,
         estimatedPickupAt: mapDateTime(json, r'estimated_pickup_at', r''),
@@ -348,6 +357,7 @@ class CustomerOrderDTO {
     'channel',
     'collected_at',
     'created_at',
+    'customer_email',
     'customer_name',
     'customer_phone',
     'estimated_pickup_at',

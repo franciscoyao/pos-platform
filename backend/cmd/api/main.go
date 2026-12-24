@@ -51,13 +51,6 @@ func run() error {
 		return err
 	}
 
-	backfillCtx, cancelBackfill := context.WithTimeout(ctx, 60*time.Second)
-	_, err = api.BackfillPublishedMenuSnapshots(backfillCtx, pool, logger)
-	cancelBackfill()
-	if err != nil {
-		return err
-	}
-
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.NewRouter(api.Deps{DB: pool, Pool: pool, Logger: logger, CustomerBaseURL: cfg.CustomerBaseURL, CustomerBaseURLs: cfg.CustomerBaseURLs}),

@@ -75,7 +75,7 @@ export function CartPage() {
       >
         ← {t('menu')}
       </Link>
-      <h1 className="mt-3 text-2xl font-bold tracking-tight text-navy sm:text-3xl">{t('cart')}</h1>
+      <h1 className="mt-3 font-display text-3xl leading-tight text-navy sm:text-4xl">{t('cart')}</h1>
       <p className="mt-1 text-sm text-muted">{restaurant.name}</p>
 
       {items.length === 0 ? (
@@ -86,7 +86,7 @@ export function CartPage() {
             action={
               <Link
                 to={`/restaurants/${encodeURIComponent(restaurant.id)}/menu`}
-                className="inline-flex min-h-10 items-center rounded-xl bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
+                className="inline-flex min-h-10 items-center rounded-full bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
               >
                 {t('browseMenu')}
               </Link>
@@ -103,14 +103,14 @@ export function CartPage() {
                 <Card key={item.key}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="text-base font-bold text-navy">
+                      <h2 className="font-display text-xl text-navy">
                         {pick(item.name_pt, item.name_en)}
                       </h2>
                       <p className="mt-0.5 text-sm text-muted">
                         {formatMoney(modifierUnitCents(item), currency, lang)}
                       </p>
                     </div>
-                    <p className="shrink-0 text-base font-bold text-navy">
+                    <p className="shrink-0 font-display text-xl text-navy">
                       {formatMoney(cartItemTotal(item), currency, lang)}
                     </p>
                   </div>
@@ -174,7 +174,7 @@ export function CartPage() {
                       <button
                         type="button"
                         onClick={() => cart.removeItem(item.key)}
-                        className="min-h-9 rounded-lg px-3 text-sm font-semibold text-danger hover:bg-red-50"
+                        className="min-h-9 rounded-lg px-3 text-sm font-semibold text-danger hover:bg-[#FEF2F2]"
                       >
                         {t('remove')}
                       </button>
@@ -197,12 +197,12 @@ export function CartPage() {
               </div>
 
               {!canOrder ? (
-                <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-warning">
+                <p className="mt-3 rounded-lg bg-[#FFF4E8] px-3 py-2 text-xs font-medium text-warning">
                   {t('takeawayUnavailable')}
                 </p>
               ) : null}
               {hasUnavailable ? (
-                <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-danger">
+                <p className="mt-3 rounded-lg bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-danger">
                   {t('soldOut')}{' '}
                   {pick(
                     '- remova os artigos esgotados para continuar.',
@@ -214,7 +214,7 @@ export function CartPage() {
               {canOrder && !hasUnavailable ? (
                 <Link
                   to={`/restaurants/${encodeURIComponent(restaurant.id)}/checkout`}
-                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
+                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
                 >
                   {t('continueCheckout')}
                 </Link>
@@ -222,7 +222,7 @@ export function CartPage() {
                 <button
                   type="button"
                   disabled
-                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-slate-200 px-4 text-sm font-semibold text-muted-light"
+                  className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#E5D9C9] px-4 text-sm font-semibold text-muted-light"
                 >
                   {t('continueCheckout')}
                 </button>

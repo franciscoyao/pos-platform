@@ -107,39 +107,6 @@ func (s *server) handleGetProductPhoto(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "Bad Request", "productId must be a valid UUID.")
 		return
 	}
-	if strings.EqualFold(r.URL.Query().Get("source"), "published") {
-		product, err := s.q.GetProduct(r.Context(), productID)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				writeProblem(w, http.StatusNotFound, "Not Found", "photo not found")
-				return
-			}
-			writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "internal error")
-			return
-		}
-		menu, err := s.q.GetMenu(r.Context(), product.MenuID)
-		if err != nil || menu.Status != "published" {
-			writeProblem(w, http.StatusNotFound, "Not Found", "photo not found")
-			return
-		}
-		rest, err := s.q.GetRestaurant(r.Context(), menu.RestaurantID)
-		if err != nil || rest.ArchivedAt.Valid || !rest.WebsitePublished {
-			writeProblem(w, http.StatusNotFound, "Not Found", "photo not found")
-			return
-		}
-		snap, err := loadPublishedMenuSnapshot(r.Context(), s.q, menu)
-		if err != nil {
-			writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "internal error")
-			return
-		}
-		photo := snapshotPhotoForProduct(snap, productID)
-		if photo == nil {
-			writeProblem(w, http.StatusNotFound, "Not Found", "photo not found")
-			return
-		}
-		writeImageResponse(w, r, photo.Data, photo.ContentType, photo.ThumbData, photo.ThumbContentType)
-		return
-	}
 	photo, err := s.q.GetProductPhoto(r.Context(), productID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

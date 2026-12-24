@@ -23,7 +23,6 @@ class PublicMenuDTO {
     required this.name,
     this.products = const [],
     required this.restaurantId,
-    required this.status,
     required this.type,
   });
 
@@ -47,8 +46,6 @@ class PublicMenuDTO {
 
   String restaurantId;
 
-  String status;
-
   String type;
 
   @override
@@ -63,7 +60,6 @@ class PublicMenuDTO {
     other.name == name &&
     _deepEquality.equals(other.products, products) &&
     other.restaurantId == restaurantId &&
-    other.status == status &&
     other.type == type;
 
   @override
@@ -79,11 +75,10 @@ class PublicMenuDTO {
     (name.hashCode) +
     (products == null ? 0 : products!.hashCode) +
     (restaurantId.hashCode) +
-    (status.hashCode) +
     (type.hashCode);
 
   @override
-  String toString() => 'PublicMenuDTO[active=$active, availableDays=$availableDays, availableFrom=$availableFrom, availableUntil=$availableUntil, categories=$categories, generatedAt=$generatedAt, menuAvailable=$menuAvailable, name=$name, products=$products, restaurantId=$restaurantId, status=$status, type=$type]';
+  String toString() => 'PublicMenuDTO[active=$active, availableDays=$availableDays, availableFrom=$availableFrom, availableUntil=$availableUntil, categories=$categories, generatedAt=$generatedAt, menuAvailable=$menuAvailable, name=$name, products=$products, restaurantId=$restaurantId, type=$type]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -117,7 +112,6 @@ class PublicMenuDTO {
       json[r'products'] = null;
     }
       json[r'restaurant_id'] = this.restaurantId;
-      json[r'status'] = this.status;
       json[r'type'] = this.type;
     return json;
   }
@@ -148,8 +142,6 @@ class PublicMenuDTO {
         assert(json.containsKey(r'products'), 'Required key "PublicMenuDTO[products]" is missing from JSON.');
         assert(json.containsKey(r'restaurant_id'), 'Required key "PublicMenuDTO[restaurant_id]" is missing from JSON.');
         assert(json[r'restaurant_id'] != null, 'Required key "PublicMenuDTO[restaurant_id]" has a null value in JSON.');
-        assert(json.containsKey(r'status'), 'Required key "PublicMenuDTO[status]" is missing from JSON.');
-        assert(json[r'status'] != null, 'Required key "PublicMenuDTO[status]" has a null value in JSON.');
         assert(json.containsKey(r'type'), 'Required key "PublicMenuDTO[type]" is missing from JSON.');
         assert(json[r'type'] != null, 'Required key "PublicMenuDTO[type]" has a null value in JSON.');
         return true;
@@ -168,7 +160,6 @@ class PublicMenuDTO {
         name: mapValueOfType<String>(json, r'name')!,
         products: PublicProductDTO.listFromJson(json[r'products']),
         restaurantId: mapValueOfType<String>(json, r'restaurant_id')!,
-        status: mapValueOfType<String>(json, r'status')!,
         type: mapValueOfType<String>(json, r'type')!,
       );
     }
@@ -227,7 +218,6 @@ class PublicMenuDTO {
     'name',
     'products',
     'restaurant_id',
-    'status',
     'type',
   };
 }

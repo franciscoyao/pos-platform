@@ -127,7 +127,7 @@ class _KioskPageState extends State<KioskPage> {
   }
 
   String _photoUrl(String productId) =>
-      '${_api.config.baseUrl}/api/v1/products/$productId/photo?size=thumb&source=published';
+      '${_api.config.baseUrl}/api/v1/products/$productId/photo?size=thumb';
 
   Future<void> _checkout() async {
     if (_cart.isEmpty || _selectedSlot == null) return;

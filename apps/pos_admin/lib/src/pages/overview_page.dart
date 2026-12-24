@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pos_core/pos_core.dart';
 
 import '../state/admin_session.dart';
+import '../ui/ui_helpers.dart';
 
 /// Dashboard with live database counts and sales summary.
 class OverviewPage extends StatefulWidget {
@@ -14,12 +15,13 @@ class OverviewPage extends StatefulWidget {
   State<OverviewPage> createState() => _OverviewPageState();
 }
 
-class _OverviewPageState extends State<OverviewPage> {
+class _OverviewPageState extends State<OverviewPage> with AutoRefreshMixin<OverviewPage> {
   Map<String, dynamic>? _data;
   bool _loading = true;
   String? _error;
   String? _restaurantFilter;
   bool _filterInitialized = false;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -45,23 +47,37 @@ class _OverviewPageState extends State<OverviewPage> {
     _restaurantFilter = widget.session.selectedRestaurantId ?? '__all__';
   }
 
-  Future<void> _load() async {
+  @override
+  Future<void> autoRefresh() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
     if (!widget.session.isAuthenticated) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final seq = ++_loadSeq;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final rest = _restaurantFilter == '__all__' ? null : _restaurantFilter;
       final data = await widget.session.api.getJson(
         '/api/v1/dashboard',
         query: rest == null ? null : {'restaurantId': rest},
       );
-      if (mounted) setState(() => _data = jsonMap(data));
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _data = jsonMap(data);
+        _error = null;
+      });
     } on PosApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = error.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -87,12 +103,6 @@ class _OverviewPageState extends State<OverviewPage> {
                 : (selectedName == null
                     ? 'Dados reais da localização selecionada'
                     : 'Dados reais de $selectedName'),
-            trailing: PosButton(
-              label: 'Atualizar',
-              icon: Icons.refresh_rounded,
-              variant: PosButtonVariant.secondary,
-              onPressed: _load,
-            ),
           ),
           const SizedBox(height: 12),
           if (restaurants.length > 1)

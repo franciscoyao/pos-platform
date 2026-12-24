@@ -11,12 +11,12 @@ import { useI18n } from '../lib/i18n';
 import type { PublicReservation, ReservationStatus } from '../types';
 
 const STATUS_STYLES: Record<ReservationStatus, string> = {
-  pending: 'bg-amber-100 text-warning',
-  confirmed: 'bg-green-100 text-success',
-  seated: 'bg-blue-100 text-action',
+  pending: 'bg-[#FDE8D2] text-warning',
+  confirmed: 'bg-[#EAF2E4] text-success',
+  seated: 'bg-[#FDE8D2] text-action',
   completed: 'bg-page text-muted',
-  cancelled: 'bg-red-100 text-danger',
-  no_show: 'bg-red-100 text-danger',
+  cancelled: 'bg-[#FEE2E2] text-danger',
+  no_show: 'bg-[#FEE2E2] text-danger',
 };
 
 export function ReservationStatusPage() {
@@ -110,7 +110,7 @@ export function ReservationStatusPage() {
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
       <Link
-        to={`/restaurants/${encodeURIComponent(reservation.restaurant_id)}`}
+        to="/"
         className="text-sm font-semibold text-action no-underline"
       >
         ← {t('reservationBackToRestaurant')}
@@ -176,7 +176,7 @@ export function ReservationStatusPage() {
         </dl>
 
         {cancelError ? (
-          <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-danger" role="alert">
+          <p className="mt-4 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-sm text-danger" role="alert">
             {cancelError}
           </p>
         ) : null}
@@ -185,7 +185,7 @@ export function ReservationStatusPage() {
             type="button"
             onClick={() => void cancel()}
             disabled={cancelling}
-            className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-danger transition hover:bg-red-50 disabled:opacity-60"
+            className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[#FECACA] bg-white px-4 text-sm font-semibold text-danger transition hover:bg-[#FEF2F2] disabled:opacity-60"
           >
             {cancelling ? t('reservationCancelling') : t('reservationCancel')}
           </button>

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -117,3 +118,50 @@ Widget labeledField({
 }
 
 Widget statusBadge(String label, PosBadgeTone tone) => PosStatusBadge(label: label, tone: tone);
+
+
+/// Refreshes a page periodically while it is the visible page. Pages sit in an
+/// IndexedStack, so the shell toggles [TickerMode] to pause background polling.
+mixin AutoRefreshMixin<T extends StatefulWidget> on State<T> {
+  static const autoRefreshInterval = Duration(seconds: 10);
+
+  Timer? _autoRefreshTimer;
+  bool _autoRefreshActive = false;
+  bool _autoRefreshRunning = false;
+
+  Future<void> autoRefresh();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.of(context);
+    _autoRefreshActive = active;
+    if (active) {
+      _autoRefreshTimer ??= Timer.periodic(
+        autoRefreshInterval,
+        (_) => _runAutoRefresh(),
+      );
+    } else {
+      _autoRefreshTimer?.cancel();
+      _autoRefreshTimer = null;
+    }
+  }
+
+  Future<void> _runAutoRefresh() async {
+    if (!mounted || !_autoRefreshActive || _autoRefreshRunning) return;
+    _autoRefreshRunning = true;
+    try {
+      await autoRefresh();
+    } catch (_) {
+      // Errors are handled by each page's loader; keep the timer alive.
+    } finally {
+      _autoRefreshRunning = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    super.dispose();
+  }
+}

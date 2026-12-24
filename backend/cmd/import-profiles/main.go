@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"pos-platform/backend/internal/api"
 	"pos-platform/backend/internal/config"
 	"pos-platform/backend/internal/database"
 	"pos-platform/backend/internal/database/sqlc"
@@ -316,11 +315,7 @@ func insertProfile(ctx context.Context, pool *pgxpool.Pool, orgID uuid.UUID, p r
 			}
 		}
 		for _, menu := range []struct{ typ, name string }{{"dine_in", "Dine-In"}, {"takeaway", "Takeaway"}} {
-			created, err := qtx.UpsertMenu(ctx, sqlc.UpsertMenuParams{RestaurantID: rest.ID, Type: menu.typ, Name: menu.name})
-			if err != nil {
-				return err
-			}
-			if _, err := api.PublishMenu(ctx, qtx, created.ID, uuid.Nil, "Initial profile import"); err != nil {
+			if _, err := qtx.UpsertMenu(ctx, sqlc.UpsertMenuParams{RestaurantID: rest.ID, Type: menu.typ, Name: menu.name}); err != nil {
 				return err
 			}
 		}

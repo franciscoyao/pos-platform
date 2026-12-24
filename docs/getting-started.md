@@ -247,7 +247,7 @@ Staff handling:
 - **Cozinha/Bar KDS**: pending website orders appear in an amber strip at the top. **Aceitar** creates the bill, KDS tickets and print jobs; **Rejeitar** asks for a reason shown to the customer. Accepted orders continue through normal KDS columns, which updates customer tracking.
 - **Caixa → Takeaway online**: lists website orders. Pay the bill under **Contas** first; **Marcar recolhido** stays disabled until the bill is fully paid.
 
-Deployment notes: `./scripts/build-customer.sh` builds both dist folders; `docker-compose.yml` mounts them into Caddy at `/srv/brasa-de-miraflores` and `/srv/brasa-quente`; `Caddyfile` serves each under its path prefix with `try_files {path} /index.html` for direct deep links. `./scripts/start.sh` also rebuilds them before starting Compose. Full checklist, API endpoints and Mac/Linux verification are in [customer-ordering.md](customer-ordering.md).
+Deployment notes: `./scripts/build-customer.sh` builds both dist folders; `docker-compose.yml` mounts them into Caddy at `/srv/brasa-de-miraflores` and `/srv/brasa-quente`; `deploy/Caddyfile` serves each under its path prefix with `try_files {path} /index.html` for direct deep links. `./scripts/start.sh` also rebuilds them before starting Compose. Full checklist, API endpoints and Mac/Linux verification are in [customer-ordering.md](customer-ordering.md); server deployment steps are in [deploy/README.md](../deploy/README.md).
 
 ## 10. QR table ordering (Phase 10)
 

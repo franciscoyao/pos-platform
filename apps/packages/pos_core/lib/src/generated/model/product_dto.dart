@@ -32,6 +32,7 @@ class ProductDTO {
     required this.inStock,
     required this.menuId,
     this.modifierGroupIds = const [],
+    this.modifierGroups = const [],
     required this.nameEn,
     required this.namePt,
     required this.prepMinutes,
@@ -81,6 +82,8 @@ class ProductDTO {
 
   List<String>? modifierGroupIds;
 
+  List<ProductModifierGroupDTO>? modifierGroups;
+
   String nameEn;
 
   String namePt;
@@ -120,6 +123,7 @@ class ProductDTO {
     other.inStock == inStock &&
     other.menuId == menuId &&
     _deepEquality.equals(other.modifierGroupIds, modifierGroupIds) &&
+    _deepEquality.equals(other.modifierGroups, modifierGroups) &&
     other.nameEn == nameEn &&
     other.namePt == namePt &&
     other.prepMinutes == prepMinutes &&
@@ -152,6 +156,7 @@ class ProductDTO {
     (inStock.hashCode) +
     (menuId.hashCode) +
     (modifierGroupIds == null ? 0 : modifierGroupIds!.hashCode) +
+    (modifierGroups == null ? 0 : modifierGroups!.hashCode) +
     (nameEn.hashCode) +
     (namePt.hashCode) +
     (prepMinutes.hashCode) +
@@ -163,7 +168,7 @@ class ProductDTO {
     (vatRateBps.hashCode);
 
   @override
-  String toString() => 'ProductDTO[allergens=$allergens, archivedAt=$archivedAt, availableDays=$availableDays, availableEndTime=$availableEndTime, availableFrom=$availableFrom, availableStartTime=$availableStartTime, availableUntil=$availableUntil, categoryId=$categoryId, createdAt=$createdAt, dailySpecial=$dailySpecial, descriptionEn=$descriptionEn, descriptionPt=$descriptionPt, dietary=$dietary, enabled=$enabled, hasPhoto=$hasPhoto, id=$id, inStock=$inStock, menuId=$menuId, modifierGroupIds=$modifierGroupIds, nameEn=$nameEn, namePt=$namePt, prepMinutes=$prepMinutes, priceCents=$priceCents, sharedKey=$sharedKey, sortOrder=$sortOrder, station=$station, updatedAt=$updatedAt, vatRateBps=$vatRateBps]';
+  String toString() => 'ProductDTO[allergens=$allergens, archivedAt=$archivedAt, availableDays=$availableDays, availableEndTime=$availableEndTime, availableFrom=$availableFrom, availableStartTime=$availableStartTime, availableUntil=$availableUntil, categoryId=$categoryId, createdAt=$createdAt, dailySpecial=$dailySpecial, descriptionEn=$descriptionEn, descriptionPt=$descriptionPt, dietary=$dietary, enabled=$enabled, hasPhoto=$hasPhoto, id=$id, inStock=$inStock, menuId=$menuId, modifierGroupIds=$modifierGroupIds, modifierGroups=$modifierGroups, nameEn=$nameEn, namePt=$namePt, prepMinutes=$prepMinutes, priceCents=$priceCents, sharedKey=$sharedKey, sortOrder=$sortOrder, station=$station, updatedAt=$updatedAt, vatRateBps=$vatRateBps]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -217,6 +222,11 @@ class ProductDTO {
       json[r'modifier_group_ids'] = this.modifierGroupIds;
     } else {
       json[r'modifier_group_ids'] = null;
+    }
+    if (this.modifierGroups != null) {
+      json[r'modifier_groups'] = this.modifierGroups;
+    } else {
+      json[r'modifier_groups'] = null;
     }
       json[r'name_en'] = this.nameEn;
       json[r'name_pt'] = this.namePt;
@@ -275,6 +285,7 @@ class ProductDTO {
         assert(json.containsKey(r'menu_id'), 'Required key "ProductDTO[menu_id]" is missing from JSON.');
         assert(json[r'menu_id'] != null, 'Required key "ProductDTO[menu_id]" has a null value in JSON.');
         assert(json.containsKey(r'modifier_group_ids'), 'Required key "ProductDTO[modifier_group_ids]" is missing from JSON.');
+        assert(json.containsKey(r'modifier_groups'), 'Required key "ProductDTO[modifier_groups]" is missing from JSON.');
         assert(json.containsKey(r'name_en'), 'Required key "ProductDTO[name_en]" is missing from JSON.');
         assert(json[r'name_en'] != null, 'Required key "ProductDTO[name_en]" has a null value in JSON.');
         assert(json.containsKey(r'name_pt'), 'Required key "ProductDTO[name_pt]" is missing from JSON.');
@@ -323,6 +334,7 @@ class ProductDTO {
         modifierGroupIds: json[r'modifier_group_ids'] is Iterable
             ? (json[r'modifier_group_ids'] as Iterable).cast<String>().toList(growable: false)
             : const [],
+        modifierGroups: ProductModifierGroupDTO.listFromJson(json[r'modifier_groups']),
         nameEn: mapValueOfType<String>(json, r'name_en')!,
         namePt: mapValueOfType<String>(json, r'name_pt')!,
         prepMinutes: mapValueOfType<int>(json, r'prep_minutes')!,
@@ -398,6 +410,7 @@ class ProductDTO {
     'in_stock',
     'menu_id',
     'modifier_group_ids',
+    'modifier_groups',
     'name_en',
     'name_pt',
     'prep_minutes',

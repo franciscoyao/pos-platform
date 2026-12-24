@@ -1,5 +1,6 @@
 .PHONY: setup start stop restart logs ps reset-db generate sqlc openapi dev-api import-profiles \
 	dart-client customers-install customer-build customer-dev \
+	prod-up prod-down prod-logs \
 	flutter-get flutter-analyze admin-macos admin-linux admin-web staff-apk
 
 setup:
@@ -20,6 +21,17 @@ logs:
 
 ps:
 	docker compose ps
+
+# --- Production deploy (root .env required; see deploy/README.md) -----------
+
+prod-up:
+	./scripts/deploy-prod.sh
+
+prod-down:
+	docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml down
+
+prod-logs:
+	docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml logs -f --tail=100
 
 reset-db:
 	./scripts/reset-db.sh

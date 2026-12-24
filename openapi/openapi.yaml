@@ -342,12 +342,17 @@ components:
           type: string
         name_pt:
           type: string
+        parent_id:
+          type:
+            - string
+            - "null"
         sort_order:
           format: int64
           type: integer
       required:
         - id
         - menu_id
+        - parent_id
         - name_pt
         - name_en
         - sort_order
@@ -468,6 +473,8 @@ components:
         name_en:
           type: string
         name_pt:
+          type: string
+        parent_id:
           type: string
       required:
         - name_pt
@@ -615,6 +622,8 @@ components:
         created_at:
           format: date-time
           type: string
+        customer_email:
+          type: string
         customer_name:
           type: string
         customer_phone:
@@ -677,6 +686,7 @@ components:
         - status
         - customer_name
         - customer_phone
+        - customer_email
         - session_id
         - table_label
         - round_number
@@ -1327,17 +1337,7 @@ components:
           type:
             - array
             - "null"
-        published_at:
-          format: date-time
-          type:
-            - string
-            - "null"
-        published_version:
-          format: int64
-          type: integer
         restaurant_id:
-          type: string
-        status:
           type: string
         type:
           type: string
@@ -1350,9 +1350,6 @@ components:
         - type
         - name
         - active
-        - status
-        - published_at
-        - published_version
         - available_from
         - available_until
         - available_days
@@ -1360,28 +1357,6 @@ components:
         - products
         - created_at
         - updated_at
-      type: object
-    MenuVersionDTO:
-      additionalProperties: false
-      properties:
-        created_at:
-          format: date-time
-          type: string
-        id:
-          type: string
-        menu_id:
-          type: string
-        note:
-          type: string
-        version:
-          format: int64
-          type: integer
-      required:
-        - id
-        - menu_id
-        - version
-        - note
-        - created_at
       type: object
     MergeSessionRequest:
       additionalProperties: false
@@ -2214,6 +2189,12 @@ components:
           type:
             - array
             - "null"
+        modifier_groups:
+          items:
+            $ref: "#/components/schemas/ProductModifierGroupDTO"
+          type:
+            - array
+            - "null"
         name_en:
           type: string
         name_pt:
@@ -2258,6 +2239,7 @@ components:
         - sort_order
         - has_photo
         - modifier_group_ids
+        - modifier_groups
         - available_from
         - available_until
         - available_days
@@ -2268,6 +2250,51 @@ components:
         - archived_at
         - created_at
         - updated_at
+      type: object
+    ProductGroupAssignment:
+      additionalProperties: false
+      properties:
+        group_id:
+          type: string
+        max_selections:
+          format: int64
+          type: integer
+        min_selections:
+          format: int64
+          type: integer
+        required:
+          type: boolean
+      required:
+        - group_id
+      type: object
+    ProductModifierGroupDTO:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        max_selections:
+          format: int64
+          type: integer
+        min_selections:
+          format: int64
+          type: integer
+        name_en:
+          type: string
+        name_pt:
+          type: string
+        required:
+          type: boolean
+        sort_order:
+          format: int64
+          type: integer
+      required:
+        - id
+        - name_pt
+        - name_en
+        - required
+        - min_selections
+        - max_selections
+        - sort_order
       type: object
     PublicMenuDTO:
       additionalProperties: false
@@ -2310,8 +2337,6 @@ components:
             - "null"
         restaurant_id:
           type: string
-        status:
-          type: string
         type:
           type: string
       required:
@@ -2319,7 +2344,6 @@ components:
         - type
         - name
         - active
-        - status
         - menu_available
         - available_from
         - available_until
@@ -2587,6 +2611,11 @@ components:
           type: string
         name_pt:
           type: string
+        photo_updated_at:
+          format: date-time
+          type:
+            - string
+            - "null"
         price_cents:
           format: int64
           type: integer
@@ -2614,6 +2643,7 @@ components:
         - available
         - sort_order
         - has_photo
+        - photo_updated_at
         - daily_special
         - modifier_groups
       type: object
@@ -2991,6 +3021,8 @@ components:
     PublicTakeawayBody:
       additionalProperties: false
       properties:
+        customer_email:
+          type: string
         customer_name:
           type: string
         customer_phone:
@@ -3728,12 +3760,6 @@ components:
         - opening_periods
         - date_overrides
       type: object
-    RestoreMenuVersionRequest:
-      additionalProperties: false
-      properties:
-        note:
-          type: string
-      type: object
     SalesReportDTO:
       additionalProperties: false
       properties:
@@ -4221,16 +4247,6 @@ components:
         available_until:
           type: string
       type: object
-    SetMenuStatusRequest:
-      additionalProperties: false
-      properties:
-        note:
-          type: string
-        status:
-          type: string
-      required:
-        - status
-      type: object
     SetOpeningHoursRequest:
       additionalProperties: false
       properties:
@@ -4298,8 +4314,12 @@ components:
           type:
             - array
             - "null"
-      required:
-        - group_ids
+        groups:
+          items:
+            $ref: "#/components/schemas/ProductGroupAssignment"
+          type:
+            - array
+            - "null"
       type: object
     SetProductStockRequest:
       additionalProperties: false
@@ -4780,6 +4800,8 @@ components:
         name_en:
           type: string
         name_pt:
+          type: string
+        parent_id:
           type: string
       required:
         - name_pt
@@ -5303,7 +5325,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Archive a menu category
+      summary: Delete a menu category
       tags:
         - menus
     put:
@@ -5704,6 +5726,26 @@ paths:
       tags:
         - kds
   /api/v1/menus/{menuId}:
+    delete:
+      operationId: deleteMenu
+      parameters:
+        - in: path
+          name: menuId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a menu
+      tags:
+        - menus
     get:
       operationId: getMenu
       parameters:
@@ -5856,103 +5898,6 @@ paths:
       summary: Set menu availability schedule
       tags:
         - menus
-  /api/v1/menus/{menuId}/status:
-    put:
-      operationId: setMenuStatus
-      parameters:
-        - in: path
-          name: menuId
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetMenuStatusRequest"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MenuDetailDTO"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Move a menu between draft, published and archived
-      tags:
-        - menus
-  /api/v1/menus/{menuId}/versions:
-    get:
-      operationId: listMenuVersions
-      parameters:
-        - in: path
-          name: menuId
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                items:
-                  $ref: "#/components/schemas/MenuVersionDTO"
-                type:
-                  - array
-                  - "null"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: List published versions of a menu
-      tags:
-        - menus
-  /api/v1/menus/{menuId}/versions/{version}/restore:
-    post:
-      operationId: restoreMenuVersion
-      parameters:
-        - in: path
-          name: menuId
-          required: true
-          schema:
-            type: string
-        - in: path
-          name: version
-          required: true
-          schema:
-            format: int64
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RestoreMenuVersionRequest"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MenuDetailDTO"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Restore a published menu version and publish it as a new version
-      tags:
-        - menus
   /api/v1/modifier-groups/{groupId}:
     delete:
       operationId: archiveModifierGroup
@@ -5971,7 +5916,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Archive a modifier group
+      summary: Delete a modifier group
       tags:
         - modifiers
     put:
@@ -6309,7 +6254,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Archive a product
+      summary: Delete a product
       tags:
         - menus
     put:
@@ -8174,6 +8119,31 @@ paths:
       summary: Create a manual phone/walk-in reservation
       tags:
         - reservations
+  /api/v1/restaurants/{restaurantId}/restore:
+    post:
+      operationId: restoreRestaurant
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Restore an archived restaurant
+      tags:
+        - restaurants
   /api/v1/restaurants/{restaurantId}/service-pauses:
     get:
       operationId: listServicePauses
@@ -8231,6 +8201,32 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Temporarily pause a service until an expiry time
+      tags:
+        - restaurants
+  /api/v1/restaurants/{restaurantId}/service-pauses/{pauseId}:
+    delete:
+      operationId: deleteServicePause
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: pauseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Permanently delete a temporary service pause
       tags:
         - restaurants
   /api/v1/restaurants/{restaurantId}/service-pauses/{pauseId}/end:
@@ -8861,6 +8857,26 @@ paths:
       tags:
         - staff
   /api/v1/staff/{staffId}:
+    delete:
+      operationId: deleteStaff
+      parameters:
+        - in: path
+          name: staffId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a staff account
+      tags:
+        - staff
     put:
       operationId: updateStaff
       parameters:

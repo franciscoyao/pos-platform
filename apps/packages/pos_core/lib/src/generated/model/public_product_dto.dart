@@ -26,6 +26,7 @@ class PublicProductDTO {
     this.modifierGroups = const [],
     required this.nameEn,
     required this.namePt,
+    required this.photoUpdatedAt,
     required this.priceCents,
     required this.sortOrder,
     required this.station,
@@ -58,6 +59,8 @@ class PublicProductDTO {
 
   String namePt;
 
+  DateTime? photoUpdatedAt;
+
   int priceCents;
 
   int sortOrder;
@@ -81,6 +84,7 @@ class PublicProductDTO {
     _deepEquality.equals(other.modifierGroups, modifierGroups) &&
     other.nameEn == nameEn &&
     other.namePt == namePt &&
+    other.photoUpdatedAt == photoUpdatedAt &&
     other.priceCents == priceCents &&
     other.sortOrder == sortOrder &&
     other.station == station &&
@@ -102,13 +106,14 @@ class PublicProductDTO {
     (modifierGroups == null ? 0 : modifierGroups!.hashCode) +
     (nameEn.hashCode) +
     (namePt.hashCode) +
+    (photoUpdatedAt == null ? 0 : photoUpdatedAt!.hashCode) +
     (priceCents.hashCode) +
     (sortOrder.hashCode) +
     (station.hashCode) +
     (vatRateBps.hashCode);
 
   @override
-  String toString() => 'PublicProductDTO[allergens=$allergens, available=$available, categoryId=$categoryId, dailySpecial=$dailySpecial, descriptionEn=$descriptionEn, descriptionPt=$descriptionPt, dietary=$dietary, hasPhoto=$hasPhoto, id=$id, inStock=$inStock, modifierGroups=$modifierGroups, nameEn=$nameEn, namePt=$namePt, priceCents=$priceCents, sortOrder=$sortOrder, station=$station, vatRateBps=$vatRateBps]';
+  String toString() => 'PublicProductDTO[allergens=$allergens, available=$available, categoryId=$categoryId, dailySpecial=$dailySpecial, descriptionEn=$descriptionEn, descriptionPt=$descriptionPt, dietary=$dietary, hasPhoto=$hasPhoto, id=$id, inStock=$inStock, modifierGroups=$modifierGroups, nameEn=$nameEn, namePt=$namePt, photoUpdatedAt=$photoUpdatedAt, priceCents=$priceCents, sortOrder=$sortOrder, station=$station, vatRateBps=$vatRateBps]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -141,6 +146,11 @@ class PublicProductDTO {
     }
       json[r'name_en'] = this.nameEn;
       json[r'name_pt'] = this.namePt;
+    if (this.photoUpdatedAt != null) {
+      json[r'photo_updated_at'] = this.photoUpdatedAt!.toUtc().toIso8601String();
+    } else {
+      json[r'photo_updated_at'] = null;
+    }
       json[r'price_cents'] = this.priceCents;
       json[r'sort_order'] = this.sortOrder;
       json[r'station'] = this.station;
@@ -181,6 +191,7 @@ class PublicProductDTO {
         assert(json[r'name_en'] != null, 'Required key "PublicProductDTO[name_en]" has a null value in JSON.');
         assert(json.containsKey(r'name_pt'), 'Required key "PublicProductDTO[name_pt]" is missing from JSON.');
         assert(json[r'name_pt'] != null, 'Required key "PublicProductDTO[name_pt]" has a null value in JSON.');
+        assert(json.containsKey(r'photo_updated_at'), 'Required key "PublicProductDTO[photo_updated_at]" is missing from JSON.');
         assert(json.containsKey(r'price_cents'), 'Required key "PublicProductDTO[price_cents]" is missing from JSON.');
         assert(json[r'price_cents'] != null, 'Required key "PublicProductDTO[price_cents]" has a null value in JSON.');
         assert(json.containsKey(r'sort_order'), 'Required key "PublicProductDTO[sort_order]" is missing from JSON.');
@@ -210,6 +221,7 @@ class PublicProductDTO {
         modifierGroups: PublicModifierGroupDTO.listFromJson(json[r'modifier_groups']),
         nameEn: mapValueOfType<String>(json, r'name_en')!,
         namePt: mapValueOfType<String>(json, r'name_pt')!,
+        photoUpdatedAt: mapDateTime(json, r'photo_updated_at', r''),
         priceCents: mapValueOfType<int>(json, r'price_cents')!,
         sortOrder: mapValueOfType<int>(json, r'sort_order')!,
         station: mapValueOfType<String>(json, r'station')!,
@@ -274,6 +286,7 @@ class PublicProductDTO {
     'modifier_groups',
     'name_en',
     'name_pt',
+    'photo_updated_at',
     'price_cents',
     'sort_order',
     'station',

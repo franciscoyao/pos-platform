@@ -21,6 +21,9 @@ UPDATE menus SET name = $2, updated_at = now()
 WHERE id = $1
 RETURNING *;
 
+-- name: DeleteMenu :exec
+DELETE FROM menus WHERE id = $1;
+
 -- name: SetMenuSchedule :one
 UPDATE menus
 SET active = $2,
@@ -32,8 +35,14 @@ WHERE id = $1
 RETURNING *;
 
 -- name: CreateCategory :one
-INSERT INTO menu_categories (menu_id, name_pt, name_en, sort_order)
-VALUES ($1, $2, $3, COALESCE((SELECT MAX(sort_order) + 1 FROM menu_categories WHERE menu_id = $1 AND archived_at IS NULL), 0))
+INSERT INTO menu_categories (menu_id, parent_id, name_pt, name_en, sort_order)
+VALUES ($1, $2, $3, $4, COALESCE((SELECT MAX(sort_order) + 1 FROM menu_categories WHERE menu_id = $1 AND archived_at IS NULL), 0))
+RETURNING *;
+
+-- name: SetCategoryParent :one
+UPDATE menu_categories
+SET parent_id = $2, updated_at = now()
+WHERE id = $1
 RETURNING *;
 
 -- name: GetCategory :one
@@ -55,6 +64,9 @@ UPDATE menu_categories
 SET archived_at = now(), updated_at = now()
 WHERE id = $1 AND archived_at IS NULL
 RETURNING *;
+
+-- name: DeleteCategory :exec
+DELETE FROM menu_categories WHERE id = $1;
 
 -- name: SetCategorySortOrder :exec
 UPDATE menu_categories SET sort_order = $2, updated_at = now() WHERE id = $1;
@@ -106,6 +118,9 @@ UPDATE products
 SET archived_at = now(), enabled = FALSE, updated_at = now()
 WHERE id = $1 AND archived_at IS NULL
 RETURNING *;
+
+-- name: DeleteProduct :exec
+DELETE FROM products WHERE id = $1;
 
 -- name: SetProductStock :one
 UPDATE products
@@ -197,6 +212,9 @@ SET archived_at = now(), updated_at = now()
 WHERE id = $1 AND archived_at IS NULL
 RETURNING *;
 
+-- name: DeleteModifierGroup :exec
+DELETE FROM modifier_groups WHERE id = $1;
+
 -- name: CreateModifierOption :one
 INSERT INTO modifier_options (group_id, name_pt, name_en, price_adjustment_cents, sort_order)
 VALUES ($1, $2, $3, $4, COALESCE((SELECT MAX(sort_order) + 1 FROM modifier_options WHERE group_id = $1 AND archived_at IS NULL), 0))
@@ -221,12 +239,18 @@ DELETE FROM modifier_options WHERE group_id = $1;
 DELETE FROM product_modifier_groups WHERE product_id = $1;
 
 -- name: InsertProductModifierGroup :exec
-INSERT INTO product_modifier_groups (product_id, group_id, sort_order)
-VALUES ($1, $2, $3)
-ON CONFLICT (product_id, group_id) DO UPDATE SET sort_order = EXCLUDED.sort_order;
+INSERT INTO product_modifier_groups (product_id, group_id, sort_order, required, min_selections, max_selections)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (product_id, group_id) DO UPDATE
+SET sort_order = EXCLUDED.sort_order,
+    required = EXCLUDED.required,
+    min_selections = EXCLUDED.min_selections,
+    max_selections = EXCLUDED.max_selections;
 
 -- name: ListModifierGroupsForProduct :many
-SELECT g.*
+SELECT g.id, g.restaurant_id, g.name_pt, g.name_en,
+       pg.required, pg.min_selections, pg.max_selections, pg.sort_order,
+       g.archived_at, g.created_at, g.updated_at
 FROM product_modifier_groups pg
 JOIN modifier_groups g ON g.id = pg.group_id
 WHERE pg.product_id = $1 AND g.archived_at IS NULL
@@ -245,143 +269,4 @@ FROM modifier_options o
 JOIN modifier_groups g ON g.id = o.group_id
 WHERE o.id = $1 AND o.archived_at IS NULL AND g.archived_at IS NULL;
 
--- name: SetMenuStatus :one
-UPDATE menus
-SET status = $2,
-    published_at = CASE WHEN $2 = 'published' THEN now() ELSE published_at END,
-    published_version = CASE WHEN $2 = 'published' THEN $3 ELSE published_version END,
-    updated_at = now()
-WHERE id = $1
-RETURNING *;
 
--- name: InsertMenuVersion :one
-INSERT INTO menu_versions (menu_id, version, note, snapshot, created_by)
-VALUES (sqlc.arg(menu_id), sqlc.arg(version), sqlc.arg(note), sqlc.arg(snapshot), sqlc.narg(created_by))
-RETURNING *;
-
--- name: ListMenuVersions :many
-SELECT id, menu_id, version, note, created_at, created_by
-FROM menu_versions
-WHERE menu_id = $1
-ORDER BY version DESC;
-
--- name: GetMenuVersion :one
-SELECT * FROM menu_versions
-WHERE menu_id = $1 AND version = $2;
-
--- name: ListAllCategoriesByMenu :many
-SELECT * FROM menu_categories
-WHERE menu_id = $1
-ORDER BY sort_order, name_pt, id;
-
--- name: ListAllProductsByMenu :many
-SELECT p.*, EXISTS (SELECT 1 FROM product_photos ph WHERE ph.product_id = p.id) AS has_photo
-FROM products p
-WHERE p.menu_id = $1
-ORDER BY p.sort_order, p.name_pt, p.id;
-
--- name: UpsertMenuCategorySnapshot :one
-INSERT INTO menu_categories (id, menu_id, name_pt, name_en, sort_order, archived_at)
-VALUES (sqlc.arg(id), sqlc.arg(menu_id), sqlc.arg(name_pt), sqlc.arg(name_en), sqlc.arg(sort_order), NULL)
-ON CONFLICT (id) DO UPDATE
-SET menu_id = EXCLUDED.menu_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    sort_order = EXCLUDED.sort_order,
-    archived_at = NULL,
-    updated_at = now()
-RETURNING *;
-
--- name: UpsertMenuProductSnapshot :one
-INSERT INTO products (
-    id, menu_id, category_id, name_pt, name_en, description_pt, description_en,
-    price_cents, vat_rate_bps, allergens, dietary, station, in_stock, enabled,
-    sort_order, prep_minutes, available_from, available_until, available_days,
-    available_start_time, available_end_time, daily_special, shared_key, archived_at
-) VALUES (
-    sqlc.arg(id), sqlc.arg(menu_id), sqlc.narg(category_id), sqlc.arg(name_pt), sqlc.arg(name_en),
-    sqlc.arg(description_pt), sqlc.arg(description_en), sqlc.arg(price_cents), sqlc.arg(vat_rate_bps),
-    sqlc.arg(allergens), sqlc.arg(dietary), sqlc.arg(station), sqlc.arg(in_stock), sqlc.arg(enabled),
-    sqlc.arg(sort_order), sqlc.arg(prep_minutes), sqlc.narg(available_from), sqlc.narg(available_until),
-    sqlc.arg(available_days), sqlc.narg(available_start_time), sqlc.narg(available_end_time),
-    sqlc.arg(daily_special), sqlc.narg(shared_key), NULL
-)
-ON CONFLICT (id) DO UPDATE
-SET menu_id = EXCLUDED.menu_id,
-    category_id = EXCLUDED.category_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    description_pt = EXCLUDED.description_pt,
-    description_en = EXCLUDED.description_en,
-    price_cents = EXCLUDED.price_cents,
-    vat_rate_bps = EXCLUDED.vat_rate_bps,
-    allergens = EXCLUDED.allergens,
-    dietary = EXCLUDED.dietary,
-    station = EXCLUDED.station,
-    in_stock = EXCLUDED.in_stock,
-    enabled = EXCLUDED.enabled,
-    sort_order = EXCLUDED.sort_order,
-    prep_minutes = EXCLUDED.prep_minutes,
-    available_from = EXCLUDED.available_from,
-    available_until = EXCLUDED.available_until,
-    available_days = EXCLUDED.available_days,
-    available_start_time = EXCLUDED.available_start_time,
-    available_end_time = EXCLUDED.available_end_time,
-    daily_special = EXCLUDED.daily_special,
-    shared_key = EXCLUDED.shared_key,
-    archived_at = NULL,
-    updated_at = now()
-RETURNING *;
-
--- name: GetMenuForUpdate :one
-SELECT * FROM menus WHERE id = $1 FOR UPDATE;
-
--- name: ListMenuIDsMissingPublishedSnapshot :many
-SELECT m.id
-FROM menus m
-WHERE m.status = 'published'
-  AND (
-    m.published_version <= 0
-    OR NOT EXISTS (
-      SELECT 1 FROM menu_versions mv
-      WHERE mv.menu_id = m.id AND mv.version = m.published_version
-    )
-  )
-ORDER BY m.id;
-
--- name: UpsertModifierGroupSnapshot :one
-INSERT INTO modifier_groups (
-    id, restaurant_id, name_pt, name_en, required, min_selections,
-    max_selections, sort_order, archived_at
-) VALUES (
-    sqlc.arg(id), sqlc.arg(restaurant_id), sqlc.arg(name_pt), sqlc.arg(name_en),
-    sqlc.arg(required), sqlc.arg(min_selections), sqlc.arg(max_selections),
-    sqlc.arg(sort_order), NULL
-)
-ON CONFLICT (id) DO UPDATE
-SET restaurant_id = EXCLUDED.restaurant_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    required = EXCLUDED.required,
-    min_selections = EXCLUDED.min_selections,
-    max_selections = EXCLUDED.max_selections,
-    sort_order = EXCLUDED.sort_order,
-    archived_at = NULL,
-    updated_at = now()
-RETURNING *;
-
--- name: UpsertModifierOptionSnapshot :one
-INSERT INTO modifier_options (
-    id, group_id, name_pt, name_en, price_adjustment_cents, sort_order, archived_at
-) VALUES (
-    sqlc.arg(id), sqlc.arg(group_id), sqlc.arg(name_pt), sqlc.arg(name_en),
-    sqlc.arg(price_adjustment_cents), sqlc.arg(sort_order), NULL
-)
-ON CONFLICT (id) DO UPDATE
-SET group_id = EXCLUDED.group_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    price_adjustment_cents = EXCLUDED.price_adjustment_cents,
-    sort_order = EXCLUDED.sort_order,
-    archived_at = NULL
-RETURNING *;

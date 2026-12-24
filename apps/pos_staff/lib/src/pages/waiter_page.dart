@@ -870,9 +870,22 @@ class _WaiterPageState extends State<WaiterPage> {
 
   Future<void> _addProduct(Map<String, dynamic> product) async {
     final groups = <Map<String, dynamic>>[];
+    final productSettings = <String, Map<String, dynamic>>{};
+    for (final mg in jsonMapList(product['modifier_groups'])) {
+      productSettings[jsonString(mg, 'id')] = mg;
+    }
     for (final gid in jsonStringList(product['modifier_group_ids'])) {
       for (final g in _modifierGroups) {
-        if (g['id'] == gid) groups.add(g);
+        if (g['id'] == gid) {
+          final merged = Map<String, dynamic>.from(g);
+          final settings = productSettings[gid];
+          if (settings != null) {
+            merged['required'] = jsonBool(settings, 'required');
+            merged['min_selections'] = jsonInt(settings, 'min_selections', 0);
+            merged['max_selections'] = jsonInt(settings, 'max_selections', 1);
+          }
+          groups.add(merged);
+        }
       }
     }
     final selected = <String, Set<String>>{};

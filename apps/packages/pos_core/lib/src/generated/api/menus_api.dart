@@ -16,7 +16,7 @@ class MenusApi {
 
   final ApiClient apiClient;
 
-  /// Archive a menu category
+  /// Delete a menu category
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -50,7 +50,7 @@ class MenusApi {
     );
   }
 
-  /// Archive a menu category
+  /// Delete a menu category
   ///
   /// Parameters:
   ///
@@ -62,7 +62,7 @@ class MenusApi {
     }
   }
 
-  /// Archive a product
+  /// Delete a product
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -96,7 +96,7 @@ class MenusApi {
     );
   }
 
-  /// Archive a product
+  /// Delete a product
   ///
   /// Parameters:
   ///
@@ -401,6 +401,52 @@ class MenusApi {
     return null;
   }
 
+  /// Delete a menu
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] menuId (required):
+  Future<Response> deleteMenuWithHttpInfo(String menuId, { Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/v1/menus/{menuId}'
+      .replaceAll('{menuId}', menuId);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'DELETE',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Delete a menu
+  ///
+  /// Parameters:
+  ///
+  /// * [String] menuId (required):
+  Future<void> deleteMenu(String menuId, { Future<void>? abortTrigger, }) async {
+    final response = await deleteMenuWithHttpInfo(menuId, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+  }
+
   /// Get a menu with categories and products
   ///
   /// Note: This method returns the HTTP [Response].
@@ -451,63 +497,6 @@ class MenusApi {
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'MenuDetailDTO',) as MenuDetailDTO;
     
-    }
-    return null;
-  }
-
-  /// List published versions of a menu
-  ///
-  /// Note: This method returns the HTTP [Response].
-  ///
-  /// Parameters:
-  ///
-  /// * [String] menuId (required):
-  Future<Response> listMenuVersionsWithHttpInfo(String menuId, { Future<void>? abortTrigger, }) async {
-    // ignore: prefer_const_declarations
-    final path = r'/api/v1/menus/{menuId}/versions'
-      .replaceAll('{menuId}', menuId);
-
-    // ignore: prefer_final_locals
-    Object? postBody;
-
-    final queryParams = <QueryParam>[];
-    final headerParams = <String, String>{};
-    final formParams = <String, String>{};
-
-    const contentTypes = <String>[];
-
-
-    return apiClient.invokeAPI(
-      path,
-      'GET',
-      queryParams,
-      postBody,
-      headerParams,
-      formParams,
-      contentTypes.isEmpty ? null : contentTypes.first,
-      abortTrigger: abortTrigger,
-    );
-  }
-
-  /// List published versions of a menu
-  ///
-  /// Parameters:
-  ///
-  /// * [String] menuId (required):
-  Future<List<MenuVersionDTO>?> listMenuVersions(String menuId, { Future<void>? abortTrigger, }) async {
-    final response = await listMenuVersionsWithHttpInfo(menuId, abortTrigger: abortTrigger,);
-    if (response.statusCode >= HttpStatus.badRequest) {
-      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
-    }
-    // When a remote server returns no body with a status of 204, we shall not decode it.
-    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
-    // FormatException when trying to decode an empty string.
-    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
-      final responseBody = await _decodeBodyBytes(response);
-      return (await apiClient.deserializeAsync(responseBody, 'List<MenuVersionDTO>') as List)
-        .cast<MenuVersionDTO>()
-        .toList(growable: false);
-
     }
     return null;
   }
@@ -630,69 +619,6 @@ class MenusApi {
     return null;
   }
 
-  /// Restore a published menu version and publish it as a new version
-  ///
-  /// Note: This method returns the HTTP [Response].
-  ///
-  /// Parameters:
-  ///
-  /// * [String] menuId (required):
-  ///
-  /// * [int] version (required):
-  ///
-  /// * [RestoreMenuVersionRequest] restoreMenuVersionRequest (required):
-  Future<Response> restoreMenuVersionWithHttpInfo(String menuId, int version, RestoreMenuVersionRequest restoreMenuVersionRequest, { Future<void>? abortTrigger, }) async {
-    // ignore: prefer_const_declarations
-    final path = r'/api/v1/menus/{menuId}/versions/{version}/restore'
-      .replaceAll('{menuId}', menuId)
-      .replaceAll('{version}', version.toString());
-
-    // ignore: prefer_final_locals
-    Object? postBody = restoreMenuVersionRequest;
-
-    final queryParams = <QueryParam>[];
-    final headerParams = <String, String>{};
-    final formParams = <String, String>{};
-
-    const contentTypes = <String>['application/json'];
-
-
-    return apiClient.invokeAPI(
-      path,
-      'POST',
-      queryParams,
-      postBody,
-      headerParams,
-      formParams,
-      contentTypes.isEmpty ? null : contentTypes.first,
-      abortTrigger: abortTrigger,
-    );
-  }
-
-  /// Restore a published menu version and publish it as a new version
-  ///
-  /// Parameters:
-  ///
-  /// * [String] menuId (required):
-  ///
-  /// * [int] version (required):
-  ///
-  /// * [RestoreMenuVersionRequest] restoreMenuVersionRequest (required):
-  Future<MenuDetailDTO?> restoreMenuVersion(String menuId, int version, RestoreMenuVersionRequest restoreMenuVersionRequest, { Future<void>? abortTrigger, }) async {
-    final response = await restoreMenuVersionWithHttpInfo(menuId, version, restoreMenuVersionRequest, abortTrigger: abortTrigger,);
-    if (response.statusCode >= HttpStatus.badRequest) {
-      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
-    }
-    // When a remote server returns no body with a status of 204, we shall not decode it.
-    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
-    // FormatException when trying to decode an empty string.
-    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
-      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'MenuDetailDTO',) as MenuDetailDTO;
-    
-    }
-    return null;
-  }
-
   /// Set menu availability schedule
   ///
   /// Note: This method returns the HTTP [Response].
@@ -738,64 +664,6 @@ class MenusApi {
   /// * [SetMenuScheduleRequest] setMenuScheduleRequest (required):
   Future<MenuDetailDTO?> setMenuSchedule(String menuId, SetMenuScheduleRequest setMenuScheduleRequest, { Future<void>? abortTrigger, }) async {
     final response = await setMenuScheduleWithHttpInfo(menuId, setMenuScheduleRequest, abortTrigger: abortTrigger,);
-    if (response.statusCode >= HttpStatus.badRequest) {
-      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
-    }
-    // When a remote server returns no body with a status of 204, we shall not decode it.
-    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
-    // FormatException when trying to decode an empty string.
-    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
-      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'MenuDetailDTO',) as MenuDetailDTO;
-    
-    }
-    return null;
-  }
-
-  /// Move a menu between draft, published and archived
-  ///
-  /// Note: This method returns the HTTP [Response].
-  ///
-  /// Parameters:
-  ///
-  /// * [String] menuId (required):
-  ///
-  /// * [SetMenuStatusRequest] setMenuStatusRequest (required):
-  Future<Response> setMenuStatusWithHttpInfo(String menuId, SetMenuStatusRequest setMenuStatusRequest, { Future<void>? abortTrigger, }) async {
-    // ignore: prefer_const_declarations
-    final path = r'/api/v1/menus/{menuId}/status'
-      .replaceAll('{menuId}', menuId);
-
-    // ignore: prefer_final_locals
-    Object? postBody = setMenuStatusRequest;
-
-    final queryParams = <QueryParam>[];
-    final headerParams = <String, String>{};
-    final formParams = <String, String>{};
-
-    const contentTypes = <String>['application/json'];
-
-
-    return apiClient.invokeAPI(
-      path,
-      'PUT',
-      queryParams,
-      postBody,
-      headerParams,
-      formParams,
-      contentTypes.isEmpty ? null : contentTypes.first,
-      abortTrigger: abortTrigger,
-    );
-  }
-
-  /// Move a menu between draft, published and archived
-  ///
-  /// Parameters:
-  ///
-  /// * [String] menuId (required):
-  ///
-  /// * [SetMenuStatusRequest] setMenuStatusRequest (required):
-  Future<MenuDetailDTO?> setMenuStatus(String menuId, SetMenuStatusRequest setMenuStatusRequest, { Future<void>? abortTrigger, }) async {
-    final response = await setMenuStatusWithHttpInfo(menuId, setMenuStatusRequest, abortTrigger: abortTrigger,);
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }

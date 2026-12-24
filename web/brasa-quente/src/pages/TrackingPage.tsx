@@ -130,7 +130,7 @@ export function TrackingPage() {
           <p className="text-xs font-semibold uppercase tracking-widest text-action">
             {t('orderTracking')}
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-navy sm:text-3xl">
+          <h1 className="mt-1 font-display text-3xl leading-tight text-navy sm:text-4xl">
             {order.restaurant_name}
           </h1>
           <p className="mt-1 text-sm text-muted">
@@ -141,12 +141,12 @@ export function TrackingPage() {
           data-testid="order-status"
           className={`rounded-full px-3 py-1.5 text-sm font-semibold ${
             order.status === 'ready'
-              ? 'bg-green-100 text-success'
+              ? 'bg-[#EAF2E4] text-success'
               : rejected || noShow
-                ? 'bg-red-100 text-danger'
+                ? 'bg-[#FEE2E2] text-danger'
                 : order.status === 'collected'
-                  ? 'bg-green-100 text-success'
-                  : 'bg-blue-100 text-action'
+                  ? 'bg-[#EAF2E4] text-success'
+                  : 'bg-[#FDE8D2] text-action'
           }`}
         >
           {statusLabel[order.status] ?? order.status}
@@ -155,7 +155,7 @@ export function TrackingPage() {
 
       <Card className="mt-5">
         {rejected || noShow ? (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-4">
+          <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4">
             <p className="font-semibold text-danger">
               {noShow ? t('statusNoShow') : statusLabel[order.status]}
             </p>
@@ -185,7 +185,7 @@ export function TrackingPage() {
                       done
                         ? 'bg-action text-white'
                         : 'border-2 border-line bg-white text-muted-light'
-                    } ${current ? 'ring-4 ring-blue-100' : ''}`}
+                    } ${current ? 'ring-4 ring-[#FDE8D2]' : ''}`}
                     aria-current={current ? 'step' : undefined}
                   >
                     {done ? '✓' : idx + 1}
@@ -206,7 +206,7 @@ export function TrackingPage() {
           <p className="mt-3 text-center text-xs text-muted">{t('trackingHelp')}</p>
         ) : null}
         {refreshWarning ? (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-center text-xs text-warning">
+          <p className="mt-3 rounded-lg bg-[#FFF4E8] px-3 py-2 text-center text-xs text-warning">
             {t('pollingPaused')}
           </p>
         ) : null}
@@ -214,7 +214,7 @@ export function TrackingPage() {
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Card>
-          <h2 className="text-base font-bold text-navy">{t('orderDetails')}</h2>
+          <h2 className="font-display text-xl text-navy">{t('orderDetails')}</h2>
           <dl className="mt-3 space-y-2 text-sm">
             {order.pickup_number !== null ? (
               <div className="flex justify-between gap-3">
@@ -266,7 +266,7 @@ export function TrackingPage() {
         </Card>
 
         <Card>
-          <h2 className="text-base font-bold text-navy">{t('orderSummary')}</h2>
+          <h2 className="font-display text-xl text-navy">{t('orderSummary')}</h2>
           <ul className="mt-3 space-y-2">
             {order.items.map((item) => (
               <li key={item.id} className="text-sm">
@@ -293,7 +293,7 @@ export function TrackingPage() {
               {formatMoney(order.total_cents, order.currency, lang)}
             </span>
           </div>
-          <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs font-medium text-action">
+          <p className="mt-3 rounded-lg bg-[#FFF4E8] px-3 py-2 text-xs font-medium text-action">
             {t('payAtRestaurant')}
           </p>
         </Card>

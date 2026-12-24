@@ -82,12 +82,17 @@ class AdminSession extends ChangeNotifier {
     if (!isAuthenticated) return;
     final data = await api.getJson('/api/v1/restaurants');
     restaurants = jsonMapList(data);
-    if (selectedRestaurantId == null ||
-        !restaurants.any((r) => r['id'] == selectedRestaurantId)) {
-      final active = restaurants.where((r) => !jsonBool(r, 'archived')).toList();
+    final selected = restaurants
+        .where((r) => r['id'] == selectedRestaurantId)
+        .firstOrNull;
+    final active = restaurants.where((r) => !jsonBool(r, 'archived')).toList();
+    if (selected == null ||
+        (jsonBool(selected, 'archived') && active.isNotEmpty)) {
       selectedRestaurantId = active.isNotEmpty
           ? jsonString(active.first, 'id')
-          : (restaurants.isNotEmpty ? jsonString(restaurants.first, 'id') : null);
+          : (restaurants.isNotEmpty
+                ? jsonString(restaurants.first, 'id')
+                : null);
       await _persistSelected();
     }
     if (notify) notifyListeners();
@@ -119,10 +124,12 @@ class AdminSession extends ChangeNotifier {
   }
 
   Future<void> login(String email, String pin) async {
-    final resp = jsonMap(await api.postJson('/api/v1/auth/login', body: {
-      'email': email.trim(),
-      'pin': pin,
-    }));
+    final resp = jsonMap(
+      await api.postJson(
+        '/api/v1/auth/login',
+        body: {'email': email.trim(), 'pin': pin},
+      ),
+    );
     await completeAuthentication(resp);
   }
 

@@ -61,6 +61,12 @@ SET archived_at = now(), updated_at = now()
 WHERE id = $1 AND archived_at IS NULL
 RETURNING *;
 
+-- name: RestoreRestaurant :one
+UPDATE restaurants
+SET archived_at = NULL, updated_at = now()
+WHERE id = $1 AND archived_at IS NOT NULL
+RETURNING *;
+
 -- name: DeleteOpeningHours :exec
 DELETE FROM restaurant_opening_hours WHERE restaurant_id = $1;
 
@@ -322,3 +328,7 @@ UPDATE restaurant_service_pauses
 SET ended_at = now()
 WHERE id = $1 AND restaurant_id = $2 AND ended_at IS NULL
 RETURNING *;
+
+-- name: DeleteServicePause :execrows
+DELETE FROM restaurant_service_pauses
+WHERE id = $1 AND restaurant_id = $2;

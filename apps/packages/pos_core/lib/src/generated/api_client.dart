@@ -277,8 +277,6 @@ class ApiClient {
           return MembershipDTO.fromJson(value);
         case 'MenuDetailDTO':
           return MenuDetailDTO.fromJson(value);
-        case 'MenuVersionDTO':
-          return MenuVersionDTO.fromJson(value);
         case 'MergeSessionRequest':
           return MergeSessionRequest.fromJson(value);
         case 'ModifierGroupBody':
@@ -329,6 +327,10 @@ class ApiClient {
           return ProductBody.fromJson(value);
         case 'ProductDTO':
           return ProductDTO.fromJson(value);
+        case 'ProductGroupAssignment':
+          return ProductGroupAssignment.fromJson(value);
+        case 'ProductModifierGroupDTO':
+          return ProductModifierGroupDTO.fromJson(value);
         case 'PublicMenuDTO':
           return PublicMenuDTO.fromJson(value);
         case 'PublicModifierGroupDTO':
@@ -389,8 +391,6 @@ class ApiClient {
           return RestaurantDTO.fromJson(value);
         case 'RestaurantDetailDTO':
           return RestaurantDetailDTO.fromJson(value);
-        case 'RestoreMenuVersionRequest':
-          return RestoreMenuVersionRequest.fromJson(value);
         case 'SalesReportDTO':
           return SalesReportDTO.fromJson(value);
         case 'SalesReportDayDTO':
@@ -417,8 +417,6 @@ class ApiClient {
           return SetDateOverrideRequest.fromJson(value);
         case 'SetMenuScheduleRequest':
           return SetMenuScheduleRequest.fromJson(value);
-        case 'SetMenuStatusRequest':
-          return SetMenuStatusRequest.fromJson(value);
         case 'SetOpeningHoursRequest':
           return SetOpeningHoursRequest.fromJson(value);
         case 'SetOpeningPeriodsRequest':

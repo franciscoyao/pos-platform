@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:pos_core/pos_core.dart';
 
@@ -78,11 +76,13 @@ class RestaurantsPage extends StatefulWidget {
   State<RestaurantsPage> createState() => _RestaurantsPageState();
 }
 
-class _RestaurantsPageState extends State<RestaurantsPage> {
+class _RestaurantsPageState extends State<RestaurantsPage>
+    with AutoRefreshMixin<RestaurantsPage> {
   Map<String, dynamic>? _detail;
   List<Map<String, dynamic>> _pauses = [];
   bool _loading = false;
   String? _error;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -101,8 +101,12 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
     if (mounted) _loadDetail();
   }
 
-  Future<void> _loadDetail() async {
+  @override
+  Future<void> autoRefresh() => _loadDetail(silent: true);
+
+  Future<void> _loadDetail({bool silent = false}) async {
     final id = widget.session.selectedRestaurantId;
+    final seq = ++_loadSeq;
     if (id == null) {
       setState(() {
         _detail = null;
@@ -110,25 +114,31 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
       });
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait([
         widget.session.api.getJson('/api/v1/restaurants/$id'),
         widget.session.api.getJson('/api/v1/restaurants/$id/service-pauses'),
       ]);
-      if (mounted) {
-        setState(() {
-          _detail = jsonMap(results[0]);
-          _pauses = jsonMapList(results[1]);
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _detail = jsonMap(results[0]);
+        _pauses = jsonMapList(results[1]);
+        _error = null;
+      });
     } on PosApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = e.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -213,7 +223,6 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
   Future<void> _createOrEdit(Map<String, dynamic>? existing) async {
     final data = existing ?? <String, dynamic>{};
     final name = TextEditingController(text: jsonString(data, 'name'));
-    final logoUrl = TextEditingController(text: jsonString(data, 'logo_url'));
     final address = TextEditingController(text: jsonString(data, 'address'));
     final phone = TextEditingController(text: jsonString(data, 'phone'));
     final email = TextEditingController(text: jsonString(data, 'email'));
@@ -313,11 +322,6 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 8),
-                  labeledField(
-                    label: 'URL do logótipo',
-                    controller: logoUrl,
-                    hint: 'https://… ou /caminho',
-                  ),
                   labeledField(label: 'Endereço', controller: address),
                   labeledField(label: 'Telefone', controller: phone),
                   labeledField(label: 'Email', controller: email),
@@ -631,7 +635,6 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
                 }
                 final body = {
                   'name': name.text.trim(),
-                  'logo_url': logoUrl.text.trim(),
                   'address': address.text.trim(),
                   'phone': phone.text.trim(),
                   'email': email.text.trim(),
@@ -1082,6 +1085,30 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
     }
   }
 
+  Future<void> _deletePause(Map<String, dynamic> pause) async {
+    final detail = _detail;
+    if (detail == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Eliminar pausa',
+      message:
+          'Eliminar permanentemente a pausa de "${_serviceLabel(jsonString(pause, 'service'))}"? Se estiver ativa, o serviço volta a ficar disponível.',
+      confirmLabel: 'Eliminar',
+      destructive: true,
+    );
+    if (!ok) return;
+    try {
+      await widget.session.api.deleteJson(
+        '/api/v1/restaurants/${detail['id']}/service-pauses/${pause['id']}',
+      );
+      if (!mounted) return;
+      showSnack(context, 'Pausa eliminada.');
+      await _loadDetail();
+    } on PosApiException catch (e) {
+      if (mounted) showSnack(context, e.message, error: true);
+    }
+  }
+
   Widget _pausesCard(BuildContext context, Map<String, dynamic> detail) {
     final archived = jsonBool(detail, 'archived');
     final sorted = [..._pauses]
@@ -1157,12 +1184,25 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
                       Text('Motivo (EN): ${jsonString(pause, 'reason_en')}'),
                   ],
                 ),
-                trailing: !archived && _pauseCanEnd(pause)
-                    ? TextButton(
-                        onPressed: () => _endPause(pause),
-                        child: const Text('Terminar'),
-                      )
-                    : null,
+                trailing: archived
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_pauseCanEnd(pause))
+                            TextButton(
+                              onPressed: () => _endPause(pause),
+                              child: const Text('Terminar'),
+                            ),
+                          IconButton(
+                            key: ValueKey('delete-pause-${pause['id']}'),
+                            tooltip: 'Eliminar pausa',
+                            icon: const Icon(Icons.delete_outline),
+                            color: PosColors.error,
+                            onPressed: () => _deletePause(pause),
+                          ),
+                        ],
+                      ),
               ),
         ],
       ),
@@ -1375,67 +1415,6 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
     }
   }
 
-  Future<void> _uploadMedia(Map<String, dynamic> detail, String kind) async {
-    final label = kind == 'logo' ? 'logótipo' : 'imagem de capa';
-    final path = await promptText(
-      context,
-      title: 'Carregar $label',
-      label: 'Caminho local (JPEG, PNG ou WebP)',
-      initial: '',
-    );
-    if (path == null || path.trim().isEmpty) return;
-    final file = File(path.trim());
-    if (!await file.exists()) {
-      if (mounted) {
-        showSnack(
-          context,
-          'Ficheiro não encontrado: ${path.trim()}',
-          error: true,
-        );
-      }
-      return;
-    }
-    final bytes = await file.readAsBytes();
-    final lower = path.trim().toLowerCase();
-    final contentType = lower.endsWith('.png')
-        ? 'image/png'
-        : lower.endsWith('.webp')
-        ? 'image/webp'
-        : 'image/jpeg';
-    try {
-      await widget.session.api.uploadBytes(
-        'PUT',
-        '/api/v1/restaurants/${detail['id']}/$kind',
-        bytes,
-        contentType,
-      );
-      await _loadDetail();
-      if (mounted)
-        showSnack(
-          context,
-          '${kind == 'logo' ? 'Logótipo' : 'Capa'} otimizado e guardado.',
-        );
-    } on PosApiException catch (e) {
-      if (mounted) showSnack(context, e.message, error: true);
-    }
-  }
-
-  Future<void> _deleteMedia(Map<String, dynamic> detail, String kind) async {
-    try {
-      await widget.session.api.deleteJson(
-        '/api/v1/restaurants/${detail['id']}/$kind',
-      );
-      await _loadDetail();
-      if (mounted)
-        showSnack(
-          context,
-          kind == 'logo' ? 'Logótipo removido.' : 'Capa removida.',
-        );
-    } on PosApiException catch (e) {
-      if (mounted) showSnack(context, e.message, error: true);
-    }
-  }
-
   Future<void> _previewWebsite(Map<String, dynamic> detail) async {
     Map<String, dynamic>? preview;
     try {
@@ -1506,14 +1485,6 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
                       ? 'Horário por confirmar'
                       : 'Horário: ${periods.length} período(s) semanal(is) · ${overrides.length} exceção(ões)',
                 ),
-                if (jsonBool(rest, 'has_cover_image'))
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text(
-                      'Imagem de capa definida (otimizada com miniatura).',
-                      style: TextStyle(color: PosColors.textSecondary),
-                    ),
-                  ),
                 const SizedBox(height: 12),
                 Text('Contactos', style: Theme.of(ctx).textTheme.titleMedium),
                 const SizedBox(height: 4),
@@ -1592,6 +1563,28 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
     }
   }
 
+  Future<void> _restore(Map<String, dynamic> r) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Restaurar restaurante',
+      message:
+          'Restaurar "${jsonString(r, 'name')}"? O restaurante volta a ficar disponível na aplicação e no site se estiver publicado.',
+      confirmLabel: 'Restaurar',
+    );
+    if (!ok) return;
+    try {
+      await widget.session.api.postJson(
+        '/api/v1/restaurants/${r['id']}/restore',
+      );
+      await widget.session.selectRestaurant(jsonString(r, 'id'));
+      await widget.session.refreshRestaurants();
+      await _loadDetail();
+      showSnack(context, 'Restaurante restaurado.');
+    } on PosApiException catch (e) {
+      showSnack(context, e.message, error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
@@ -1626,11 +1619,8 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
                     selected:
                         jsonString(r, 'id') ==
                         widget.session.selectedRestaurantId,
-                    onSelected: jsonBool(r, 'archived')
-                        ? null
-                        : (_) => widget.session.selectRestaurant(
-                            jsonString(r, 'id'),
-                          ),
+                    onSelected: (_) =>
+                        widget.session.selectRestaurant(jsonString(r, 'id')),
                   ),
               ],
             ),
@@ -1657,7 +1647,6 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
       overridesByDate.putIfAbsent(jsonString(o, 'date'), () => []).add(o);
     }
     final overrideDates = overridesByDate.keys.toList()..sort();
-    final baseUrl = widget.session.api.config.baseUrl;
     final description = jsonString(detail, 'description_pt').isNotEmpty
         ? jsonString(detail, 'description_pt')
         : jsonString(detail, 'description_en');
@@ -1786,7 +1775,12 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
                       variant: PosButtonVariant.danger,
                       onPressed: () => _archive(detail),
                     ),
-                  ],
+                  ] else
+                    PosButton(
+                      label: 'Restaurar restaurante',
+                      icon: Icons.unarchive_rounded,
+                      onPressed: () => _restore(detail),
+                    ),
                 ],
               ),
             ],
@@ -1798,7 +1792,7 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Website e imagens',
+                'Website e contactos',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
@@ -1825,70 +1819,6 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
                     style: const TextStyle(color: PosColors.textSecondary),
                   ),
                 ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _mediaPreview(
-                    context,
-                    label: 'Logótipo',
-                    hasImage: jsonBool(detail, 'has_logo_image'),
-                    url:
-                        '$baseUrl/api/v1/public/restaurants/${detail['id']}/logo?size=thumb&v=${Uri.encodeQueryComponent(jsonString(detail, 'updated_at'))}',
-                    width: 96,
-                    height: 64,
-                  ),
-                  _mediaPreview(
-                    context,
-                    label: 'Capa',
-                    hasImage: jsonBool(detail, 'has_cover_image'),
-                    url:
-                        '$baseUrl/api/v1/public/restaurants/${detail['id']}/cover?size=thumb&v=${Uri.encodeQueryComponent(jsonString(detail, 'updated_at'))}',
-                    width: 180,
-                    height: 96,
-                  ),
-                ],
-              ),
-              if (!archived) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () => _uploadMedia(detail, 'logo'),
-                      icon: const Icon(Icons.upload_rounded),
-                      label: const Text('Carregar logótipo'),
-                    ),
-                    if (jsonBool(detail, 'has_logo_image'))
-                      TextButton.icon(
-                        onPressed: () => _deleteMedia(detail, 'logo'),
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Remover logótipo'),
-                      ),
-                    TextButton.icon(
-                      onPressed: () => _uploadMedia(detail, 'cover'),
-                      icon: const Icon(Icons.upload_rounded),
-                      label: const Text('Carregar capa'),
-                    ),
-                    if (jsonBool(detail, 'has_cover_image'))
-                      TextButton.icon(
-                        onPressed: () => _deleteMedia(detail, 'cover'),
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Remover capa'),
-                      ),
-                  ],
-                ),
-                const Text(
-                  'As imagens são otimizadas automaticamente e guardadas no PostgreSQL.',
-                  style: TextStyle(
-                    color: PosColors.textSecondary,
-                    fontSize: 12.5,
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -1897,9 +1827,22 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Horário semanal',
-                style: Theme.of(context).textTheme.titleMedium,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Horário semanal',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  if (!archived)
+                    TextButton.icon(
+                      key: const Key('edit-weekly-hours'),
+                      onPressed: _editHours,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Editar horário'),
+                    ),
+                ],
               ),
               const SizedBox(height: 8),
               if (periods.isEmpty && legacyHours.isEmpty)
@@ -2052,52 +1995,5 @@ class _RestaurantsPageState extends State<RestaurantsPage> {
         .join(', ');
     final withService = services.isEmpty ? status : '$services: $status';
     return reason.isEmpty ? withService : '$withService · $reason';
-  }
-
-  Widget _mediaPreview(
-    BuildContext context, {
-    required String label,
-    required bool hasImage,
-    required String url,
-    required double width,
-    required double height,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: hasImage
-              ? Image.network(
-                  url,
-                  width: width,
-                  height: height,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    width: width,
-                    height: height,
-                    color: PosColors.border,
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.broken_image_outlined),
-                  ),
-                )
-              : Container(
-                  width: width,
-                  height: height,
-                  color: PosColors.border,
-                  alignment: Alignment.center,
-                  child: const Text(
-                    'Sem imagem',
-                    style: TextStyle(
-                      color: PosColors.textSecondary,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-        ),
-      ],
-    );
   }
 }

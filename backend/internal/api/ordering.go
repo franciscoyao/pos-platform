@@ -379,37 +379,13 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 		if menu.Type != orderType {
 			return nil, errUnprocessable(label + ": product '" + liveProduct.NamePt + "' is not on the " + orderType + " menu")
 		}
-		if menu.Status != "published" {
-			return nil, errUnprocessable(label + ": the " + orderType + " menu is not available now")
-		}
-		snap, err := loadPublishedMenuSnapshot(ctx, q, menu)
-		if err != nil {
-			return nil, errInternal(err)
-		}
-		if snap == nil {
-			return nil, errUnprocessable(label + ": the " + orderType + " menu is not available now")
-		}
-		menuRow, err := snapshotMenuRow(menu, *snap)
-		if err != nil {
-			return nil, err
-		}
-		if !menuAvailableNow(menuRow, now, loc) {
-			return nil, errUnprocessable(label + ": the " + orderType + " menu is not available now")
-		}
-		var snapshotProduct *menuSnapshotProduct
-		for i := range snap.Products {
-			if snap.Products[i].ID == productID.String() {
-				snapshotProduct = &snap.Products[i]
-				break
-			}
-		}
-		if snapshotProduct == nil {
+		if liveProduct.ArchivedAt.Valid {
 			return nil, errUnprocessable(label + ": product '" + liveProduct.NamePt + "' is not available")
 		}
-		product, err := snapshotProduct.productRow(menu.ID)
-		if err != nil {
-			return nil, err
+		if !menuAvailableNow(menu, now, loc) {
+			return nil, errUnprocessable(label + ": the " + orderType + " menu is not available now")
 		}
+		product := liveProduct
 		if !product.Enabled {
 			return nil, errUnprocessable(label + ": product '" + product.NamePt + "' is not available")
 		}
@@ -436,112 +412,44 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 		selected := map[string]bool{}
 		perGroup := map[uuid.UUID]int{}
 		resolved := make([]resolvedOption, 0, len(in.ModifierOptionIDs))
-		if snap.ModifierGroups != nil {
-			groupMap, err := snapshotModifierGroupsByID(*snap)
+		assignedGroups, err := q.ListModifierGroupsForProduct(ctx, productID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		assigned := map[uuid.UUID]sqlc.ListModifierGroupsForProductRow{}
+		for _, g := range assignedGroups {
+			assigned[g.ID] = g
+		}
+		for _, raw := range in.ModifierOptionIDs {
+			optID, err := uuid.Parse(strings.TrimSpace(raw))
 			if err != nil {
-				return nil, err
+				return nil, errUnprocessable(label + ".modifier_option_ids contains an invalid UUID")
 			}
-			type assignedSnapshotGroup struct {
-				id    uuid.UUID
-				group menuSnapshotModifierGroup
+			if selected[optID.String()] {
+				return nil, errUnprocessable(label + ": modifier option selected more than once")
 			}
-			assigned := make([]assignedSnapshotGroup, 0, len(snapshotProduct.ModifierGroupIDs))
-			optionByID := map[uuid.UUID]menuSnapshotModifierOption{}
-			optionGroupID := map[uuid.UUID]uuid.UUID{}
-			for _, rawGroupID := range snapshotProduct.ModifierGroupIDs {
-				gid, err := uuid.Parse(rawGroupID)
-				if err != nil {
-					return nil, errInvalidSnapshot("product modifier group id")
-				}
-				g, ok := groupMap[gid]
-				if !ok {
-					continue
-				}
-				assigned = append(assigned, assignedSnapshotGroup{id: gid, group: g})
-				for _, o := range g.Options {
-					oid, err := uuid.Parse(o.ID)
-					if err != nil {
-						return nil, errInvalidSnapshot("modifier option id")
-					}
-					optionByID[oid] = o
-					optionGroupID[oid] = gid
-				}
-			}
-			for _, raw := range in.ModifierOptionIDs {
-				optID, err := uuid.Parse(strings.TrimSpace(raw))
-				if err != nil {
-					return nil, errUnprocessable(label + ".modifier_option_ids contains an invalid UUID")
-				}
-				if selected[optID.String()] {
-					return nil, errUnprocessable(label + ": modifier option selected more than once")
-				}
-				selected[optID.String()] = true
-				opt, ok := optionByID[optID]
-				if !ok {
-					return nil, errUnprocessable(label + ": modifier option is not available for '" + product.NamePt + "'")
-				}
-				gid := optionGroupID[optID]
-				group := groupMap[gid]
-				perGroup[gid]++
-				if perGroup[gid] > group.MaxSelections {
-					return nil, errUnprocessable(label + ": too many choices for modifier group '" + group.NamePt + "' (max " + fmt.Sprint(group.MaxSelections) + ")")
-				}
-				resolved = append(resolved, resolvedOption{row: sqlc.GetModifierOptionWithGroupRow{
-					ID: optID, GroupID: gid, NamePt: opt.NamePt, NameEn: opt.NameEn,
-					PriceAdjustmentCents: opt.PriceAdjustmentCents, SortOrder: int32(opt.SortOrder),
-					GroupNamePt: group.NamePt, GroupNameEn: group.NameEn, RestaurantID: restID,
-					Required: group.Required, MinSelections: int32(group.MinSelections), MaxSelections: int32(group.MaxSelections),
-				}})
-			}
-			for _, ag := range assigned {
-				count := perGroup[ag.id]
-				if ag.group.Required && count < ag.group.MinSelections {
-					return nil, errUnprocessable(label + ": group '" + ag.group.NamePt + "' requires at least " + fmt.Sprint(ag.group.MinSelections) + " choice(s)")
-				}
-				if count > 0 && count < ag.group.MinSelections {
-					return nil, errUnprocessable(label + ": group '" + ag.group.NamePt + "' requires at least " + fmt.Sprint(ag.group.MinSelections) + " choice(s)")
-				}
-			}
-		} else {
-			assignedGroups, err := q.ListModifierGroupsForProduct(ctx, productID)
+			selected[optID.String()] = true
+			row, err := q.GetModifierOptionWithGroup(ctx, optID)
 			if err != nil {
-				return nil, errInternal(err)
+				return nil, errUnprocessable(label + ": modifier option not found")
 			}
-			assigned := map[uuid.UUID]sqlc.ModifierGroup{}
-			for _, g := range assignedGroups {
-				assigned[g.ID] = g
+			group, ok := assigned[row.GroupID]
+			if !ok || row.RestaurantID != restID || row.ArchivedAt.Valid || group.ArchivedAt.Valid {
+				return nil, errUnprocessable(label + ": modifier option is not available for '" + product.NamePt + "'")
 			}
-			for _, raw := range in.ModifierOptionIDs {
-				optID, err := uuid.Parse(strings.TrimSpace(raw))
-				if err != nil {
-					return nil, errUnprocessable(label + ".modifier_option_ids contains an invalid UUID")
-				}
-				if selected[optID.String()] {
-					return nil, errUnprocessable(label + ": modifier option selected more than once")
-				}
-				selected[optID.String()] = true
-				row, err := q.GetModifierOptionWithGroup(ctx, optID)
-				if err != nil {
-					return nil, errUnprocessable(label + ": modifier option not found")
-				}
-				group, ok := assigned[row.GroupID]
-				if !ok || row.RestaurantID != restID || row.ArchivedAt.Valid || group.ArchivedAt.Valid {
-					return nil, errUnprocessable(label + ": modifier option is not available for '" + product.NamePt + "'")
-				}
-				perGroup[row.GroupID]++
-				if perGroup[row.GroupID] > int(group.MaxSelections) {
-					return nil, errUnprocessable(label + ": too many choices for modifier group '" + group.NamePt + "' (max " + fmt.Sprint(group.MaxSelections) + ")")
-				}
-				resolved = append(resolved, resolvedOption{row: row, persistedOptionID: pgtype.UUID{Bytes: row.ID, Valid: true}})
+			perGroup[row.GroupID]++
+			if perGroup[row.GroupID] > int(group.MaxSelections) {
+				return nil, errUnprocessable(label + ": too many choices for modifier group '" + group.NamePt + "' (max " + fmt.Sprint(group.MaxSelections) + ")")
 			}
-			for _, g := range assignedGroups {
-				count := perGroup[g.ID]
-				if g.Required && count < int(g.MinSelections) {
-					return nil, errUnprocessable(label + ": group '" + g.NamePt + "' requires at least " + fmt.Sprint(g.MinSelections) + " choice(s)")
-				}
-				if count > 0 && count < int(g.MinSelections) {
-					return nil, errUnprocessable(label + ": group '" + g.NamePt + "' requires at least " + fmt.Sprint(g.MinSelections) + " choice(s)")
-				}
+			resolved = append(resolved, resolvedOption{row: row, persistedOptionID: pgtype.UUID{Bytes: row.ID, Valid: true}})
+		}
+		for _, g := range assignedGroups {
+			count := perGroup[g.ID]
+			if g.Required && count < int(g.MinSelections) {
+				return nil, errUnprocessable(label + ": group '" + g.NamePt + "' requires at least " + fmt.Sprint(g.MinSelections) + " choice(s)")
+			}
+			if count > 0 && count < int(g.MinSelections) {
+				return nil, errUnprocessable(label + ": group '" + g.NamePt + "' requires at least " + fmt.Sprint(g.MinSelections) + " choice(s)")
 			}
 		}
 		unit := product.PriceCents

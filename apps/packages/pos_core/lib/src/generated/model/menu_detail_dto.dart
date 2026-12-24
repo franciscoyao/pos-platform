@@ -22,10 +22,7 @@ class MenuDetailDTO {
     required this.id,
     required this.name,
     this.products = const [],
-    required this.publishedAt,
-    required this.publishedVersion,
     required this.restaurantId,
-    required this.status,
     required this.type,
     required this.updatedAt,
   });
@@ -48,13 +45,7 @@ class MenuDetailDTO {
 
   List<ProductDTO>? products;
 
-  DateTime? publishedAt;
-
-  int publishedVersion;
-
   String restaurantId;
-
-  String status;
 
   String type;
 
@@ -71,10 +62,7 @@ class MenuDetailDTO {
     other.id == id &&
     other.name == name &&
     _deepEquality.equals(other.products, products) &&
-    other.publishedAt == publishedAt &&
-    other.publishedVersion == publishedVersion &&
     other.restaurantId == restaurantId &&
-    other.status == status &&
     other.type == type &&
     other.updatedAt == updatedAt;
 
@@ -90,15 +78,12 @@ class MenuDetailDTO {
     (id.hashCode) +
     (name.hashCode) +
     (products == null ? 0 : products!.hashCode) +
-    (publishedAt == null ? 0 : publishedAt!.hashCode) +
-    (publishedVersion.hashCode) +
     (restaurantId.hashCode) +
-    (status.hashCode) +
     (type.hashCode) +
     (updatedAt.hashCode);
 
   @override
-  String toString() => 'MenuDetailDTO[active=$active, availableDays=$availableDays, availableFrom=$availableFrom, availableUntil=$availableUntil, categories=$categories, createdAt=$createdAt, id=$id, name=$name, products=$products, publishedAt=$publishedAt, publishedVersion=$publishedVersion, restaurantId=$restaurantId, status=$status, type=$type, updatedAt=$updatedAt]';
+  String toString() => 'MenuDetailDTO[active=$active, availableDays=$availableDays, availableFrom=$availableFrom, availableUntil=$availableUntil, categories=$categories, createdAt=$createdAt, id=$id, name=$name, products=$products, restaurantId=$restaurantId, type=$type, updatedAt=$updatedAt]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -131,14 +116,7 @@ class MenuDetailDTO {
     } else {
       json[r'products'] = null;
     }
-    if (this.publishedAt != null) {
-      json[r'published_at'] = this.publishedAt!.toUtc().toIso8601String();
-    } else {
-      json[r'published_at'] = null;
-    }
-      json[r'published_version'] = this.publishedVersion;
       json[r'restaurant_id'] = this.restaurantId;
-      json[r'status'] = this.status;
       json[r'type'] = this.type;
       json[r'updated_at'] = this.updatedAt.toUtc().toIso8601String();
     return json;
@@ -168,13 +146,8 @@ class MenuDetailDTO {
         assert(json.containsKey(r'name'), 'Required key "MenuDetailDTO[name]" is missing from JSON.');
         assert(json[r'name'] != null, 'Required key "MenuDetailDTO[name]" has a null value in JSON.');
         assert(json.containsKey(r'products'), 'Required key "MenuDetailDTO[products]" is missing from JSON.');
-        assert(json.containsKey(r'published_at'), 'Required key "MenuDetailDTO[published_at]" is missing from JSON.');
-        assert(json.containsKey(r'published_version'), 'Required key "MenuDetailDTO[published_version]" is missing from JSON.');
-        assert(json[r'published_version'] != null, 'Required key "MenuDetailDTO[published_version]" has a null value in JSON.');
         assert(json.containsKey(r'restaurant_id'), 'Required key "MenuDetailDTO[restaurant_id]" is missing from JSON.');
         assert(json[r'restaurant_id'] != null, 'Required key "MenuDetailDTO[restaurant_id]" has a null value in JSON.');
-        assert(json.containsKey(r'status'), 'Required key "MenuDetailDTO[status]" is missing from JSON.');
-        assert(json[r'status'] != null, 'Required key "MenuDetailDTO[status]" has a null value in JSON.');
         assert(json.containsKey(r'type'), 'Required key "MenuDetailDTO[type]" is missing from JSON.');
         assert(json[r'type'] != null, 'Required key "MenuDetailDTO[type]" has a null value in JSON.');
         assert(json.containsKey(r'updated_at'), 'Required key "MenuDetailDTO[updated_at]" is missing from JSON.');
@@ -194,10 +167,7 @@ class MenuDetailDTO {
         id: mapValueOfType<String>(json, r'id')!,
         name: mapValueOfType<String>(json, r'name')!,
         products: ProductDTO.listFromJson(json[r'products']),
-        publishedAt: mapDateTime(json, r'published_at', r''),
-        publishedVersion: mapValueOfType<int>(json, r'published_version')!,
         restaurantId: mapValueOfType<String>(json, r'restaurant_id')!,
-        status: mapValueOfType<String>(json, r'status')!,
         type: mapValueOfType<String>(json, r'type')!,
         updatedAt: mapDateTime(json, r'updated_at', r'')!,
       );
@@ -256,10 +226,7 @@ class MenuDetailDTO {
     'id',
     'name',
     'products',
-    'published_at',
-    'published_version',
     'restaurant_id',
-    'status',
     'type',
     'updated_at',
   };

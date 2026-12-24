@@ -135,6 +135,21 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash string) error {
 	return err
 }
 
+const deleteStaffUser = `-- name: DeleteStaffUser :exec
+DELETE FROM users
+WHERE id = $1 AND organization_id = $2 AND is_owner = FALSE
+`
+
+type DeleteStaffUserParams struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+}
+
+func (q *Queries) DeleteStaffUser(ctx context.Context, arg DeleteStaffUserParams) error {
+	_, err := q.db.Exec(ctx, deleteStaffUser, arg.ID, arg.OrganizationID)
+	return err
+}
+
 const getMembershipRole = `-- name: GetMembershipRole :one
 SELECT role FROM restaurant_memberships
 WHERE user_id = $1 AND restaurant_id = $2

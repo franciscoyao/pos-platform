@@ -69,6 +69,52 @@ class StaffApi {
     return null;
   }
 
+  /// Delete a staff account
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] staffId (required):
+  Future<Response> deleteStaffWithHttpInfo(String staffId, { Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/v1/staff/{staffId}'
+      .replaceAll('{staffId}', staffId);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'DELETE',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Delete a staff account
+  ///
+  /// Parameters:
+  ///
+  /// * [String] staffId (required):
+  Future<void> deleteStaff(String staffId, { Future<void>? abortTrigger, }) async {
+    final response = await deleteStaffWithHttpInfo(staffId, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+  }
+
   /// List staff accounts and restaurant assignments
   ///
   /// Note: This method returns the HTTP [Response].

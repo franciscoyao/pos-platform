@@ -708,6 +708,17 @@ class _KdsPageState extends State<KdsPage> {
                 color: PosColors.textSecondary,
               ),
             ),
+            if (!isQr && jsonString(o, 'customer_email').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  jsonString(o, 'customer_email'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: PosColors.textSecondary,
+                  ),
+                ),
+              ),
             if (jsonString(o, 'notes').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),

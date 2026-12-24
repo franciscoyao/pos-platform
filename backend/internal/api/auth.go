@@ -959,6 +959,40 @@ func (s *server) registerStaff(h huma.API) {
 		}
 		return &struct{ Body staffDTO }{Body: dto}, nil
 	})
+
+	huma.Register(h, huma.Operation{
+		OperationID:   "deleteStaff",
+		Method:        http.MethodDelete,
+		Path:          "/api/v1/staff/{staffId}",
+		Summary:       "Delete a staff account",
+		Tags:          []string{"staff"},
+		DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, input *struct {
+		StaffID string `path:"staffId"`
+	}) (*struct{}, error) {
+		user, err := s.requireOwner(ctx)
+		if err != nil {
+			return nil, err
+		}
+		staffID, err := parseUUID(input.StaffID, "staffId")
+		if err != nil {
+			return nil, err
+		}
+		target, err := s.q.GetUser(ctx, staffID)
+		if err != nil {
+			return nil, mapDBError(err, "staff member not found")
+		}
+		if target.OrganizationID != user.OrganizationID {
+			return nil, errNotFound("staff member not found")
+		}
+		if target.IsOwner {
+			return nil, errBadRequest("The owner account cannot be deleted.")
+		}
+		if err := s.q.DeleteStaffUser(ctx, sqlc.DeleteStaffUserParams{ID: staffID, OrganizationID: user.OrganizationID}); err != nil {
+			return nil, mapDBError(err, "")
+		}
+		return &struct{}{}, nil
+	})
 }
 
 func (s *server) staffDTO(ctx context.Context, q *sqlc.Queries, orgID, userID uuid.UUID) (staffDTO, error) {

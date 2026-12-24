@@ -86,15 +86,6 @@ class _AdminShellState extends State<AdminShell> {
             compact: true,
           ),
         ),
-        IconButton(
-          tooltip: 'Atualizar',
-          onPressed: () {
-            widget.monitor.refresh();
-            session.refreshRestaurants();
-            setState(() {});
-          },
-          icon: const Icon(Icons.refresh),
-        ),
       ],
       footer: Column(
         mainAxisSize: MainAxisSize.min,
@@ -117,16 +108,19 @@ class _AdminShellState extends State<AdminShell> {
       body: IndexedStack(
         index: _selectedIndex,
         children: [
-          OverviewPage(session: session, monitor: widget.monitor),
-          RestaurantsPage(session: session),
-          MenusPage(session: session),
-          TablesPage(session: session),
-          ReservationsPage(session: session),
-          StaffPage(session: session),
-          PrintersPage(session: session, monitor: widget.monitor),
-          ShiftsPage(session: session),
-          ReportsPage(session: session),
-          SettingsPage(session: session, monitor: widget.monitor),
+          for (final (index, page) in <Widget>[
+            OverviewPage(session: session, monitor: widget.monitor),
+            RestaurantsPage(session: session),
+            MenusPage(session: session),
+            TablesPage(session: session),
+            ReservationsPage(session: session),
+            StaffPage(session: session),
+            PrintersPage(session: session, monitor: widget.monitor),
+            ShiftsPage(session: session),
+            ReportsPage(session: session),
+            SettingsPage(session: session, monitor: widget.monitor),
+          ].indexed)
+            TickerMode(enabled: index == _selectedIndex, child: page),
         ],
       ),
     );

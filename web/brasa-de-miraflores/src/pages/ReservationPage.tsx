@@ -94,19 +94,19 @@ export function ReservationPage() {
     return (
       <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6">
         <Link
-          to={`/restaurants/${encodeURIComponent(restaurant.id)}`}
+          to="/"
           className="text-sm font-semibold text-action no-underline"
         >
           ← {restaurant.name}
         </Link>
         <Card className="mt-4">
-          <h1 className="text-xl font-bold text-navy">{t('bookTable')}</h1>
+          <h1 className="font-display text-2xl leading-tight text-navy">{t('bookTable')}</h1>
           <p className="mt-2 text-sm text-muted">{t('reservationUnavailable')}</p>
           <p className="mt-1 text-sm text-muted">{t('reservationUnavailableHint')}</p>
           {restaurant.phone ? (
             <a
               href={`tel:${restaurant.phone}`}
-              className="mt-4 inline-flex min-h-10 items-center rounded-xl bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
+              className="mt-4 inline-flex min-h-10 items-center rounded-full bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
             >
               {pick('Ligar', 'Call')} {restaurant.phone}
             </a>
@@ -187,17 +187,17 @@ export function ReservationPage() {
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
       <Link
-        to={`/restaurants/${encodeURIComponent(restaurant.id)}`}
+        to="/"
         className="text-sm font-semibold text-action no-underline"
       >
         ← {restaurant.name}
       </Link>
-      <h1 className="mt-3 text-2xl font-bold tracking-tight text-navy sm:text-3xl">
+      <h1 className="mt-3 font-display text-3xl leading-tight text-navy sm:text-4xl">
         {t('bookTable')}
       </h1>
       <p className="mt-2 text-sm text-muted">{t('reservationSubtitle')}</p>
       {reservationPause ? (
-        <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-warning">
+        <p className="mt-4 rounded-xl border border-[#F3D3AD] bg-[#FFF4E8] px-4 py-3 text-sm text-warning">
           {t('reservationPausedNotice')}
           {servicePauseReason(reservationPause, lang) ? ` ${servicePauseReason(reservationPause, lang)}` : ''}
         </p>
@@ -231,7 +231,7 @@ export function ReservationPage() {
         </div>
 
         <div className="mt-5">
-          <h2 className="text-sm font-semibold text-navy">{t('reservationSlots')}</h2>
+          <h2 className="font-display text-lg text-navy">{t('reservationSlots')}</h2>
           {date ? (
             <p className="mt-1 text-xs text-muted">{formatDateLabel(date, lang, restaurant.timezone)}</p>
           ) : null}
@@ -322,14 +322,14 @@ export function ReservationPage() {
             />
           </label>
           {formError ? (
-            <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-danger" role="alert">
+            <p className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-sm text-danger" role="alert">
               {formError}
             </p>
           ) : null}
           <button
             type="submit"
             disabled={submitting || !selectedSlot || !!reservationPause}
-            className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-action px-4 text-base font-semibold text-white transition hover:bg-action-dark disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-action px-4 text-base font-semibold text-white transition hover:bg-action-dark disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? t('reservationSubmitting') : t('reservationSubmit')}
           </button>

@@ -1,0 +1,46 @@
+# Local development: plain HTTP on port 80.
+# Production with a domain, e.g. SITE_ADDRESS=pos.example.com: Caddy obtains and
+# renews HTTPS certificates automatically.
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	redir /brasa-de-miraflores /brasa-de-miraflores/ 308
+	handle_path /brasa-de-miraflores/* {
+		root * /srv/brasa-de-miraflores
+		@oldhome path_regexp oldhome ^/restaurants/[^/]+/?$
+		redir @oldhome /brasa-de-miraflores/ 302
+		handle /assets/* {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			header Cache-Control "no-store, no-cache, must-revalidate"
+			try_files {path} /index.html
+			file_server
+		}
+	}
+
+	redir /brasa-quente /brasa-quente/ 308
+	handle_path /brasa-quente/* {
+		root * /srv/brasa-quente
+		@oldhome path_regexp oldhome ^/restaurants/[^/]+/?$
+		redir @oldhome /brasa-quente/ 302
+		handle /assets/* {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			header Cache-Control "no-store, no-cache, must-revalidate"
+			try_files {path} /index.html
+			file_server
+		}
+	}
+
+	handle / {
+		redir * /brasa-de-miraflores/ 308
+	}
+}

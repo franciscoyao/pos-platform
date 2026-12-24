@@ -69,7 +69,7 @@ class ReservationsPage extends StatefulWidget {
   State<ReservationsPage> createState() => _ReservationsPageState();
 }
 
-class _ReservationsPageState extends State<ReservationsPage> {
+class _ReservationsPageState extends State<ReservationsPage> with AutoRefreshMixin<ReservationsPage> {
   final _fromCtrl = TextEditingController(text: _todayString());
   final _toCtrl = TextEditingController(
     text: _addDaysString(_todayString(), 7),
@@ -85,6 +85,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
   String _status = '';
   bool _calendarView = false;
   String? _lastRestaurantId;
+  int _loadSeq = 0;
 
   AdminSession get _session => widget.session;
   PosApi get _api => widget.session.api;
@@ -110,8 +111,12 @@ class _ReservationsPageState extends State<ReservationsPage> {
     if (mounted) _reload();
   }
 
-  Future<void> _reload() async {
+  @override
+  Future<void> autoRefresh() => _reload(silent: true);
+
+  Future<void> _reload({bool silent = false}) async {
     final rest = _session.selectedRestaurantId;
+    final seq = ++_loadSeq;
     if (rest == null) {
       if (mounted) {
         setState(() {
@@ -131,7 +136,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
       _status = '';
       _searchCtrl.clear();
     }
-    if (mounted) {
+    if (mounted && !silent) {
       setState(() {
         _loading = true;
         _error = null;
@@ -151,7 +156,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
         _api.getJson('/api/v1/restaurants/$rest/reservation-blocks'),
         _api.getJson('/api/v1/restaurants/$rest/floor'),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       final floor = jsonMap(results[2]);
       setState(() {
         _reservations = jsonMapList(results[0]);
@@ -159,17 +164,22 @@ class _ReservationsPageState extends State<ReservationsPage> {
         _tables = jsonMapList(floor['zones'])
             .expand((z) => jsonMapList(z['tables']))
             .toList();
+        _error = null;
       });
     } on PosApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = e.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
   void _onSearchChanged(String _) {
     _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 350), _reload);
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () => _reload());
   }
 
   String _tableNames(Map<String, dynamic> r) {
@@ -242,6 +252,124 @@ class _ReservationsPageState extends State<ReservationsPage> {
   }
 
   Future<void> _complete(Map<String, dynamic> r) => _postAction(r, 'complete');
+
+  String get _restaurantName {
+    final name = jsonString(_session.selectedRestaurant ?? {}, 'name');
+    return name.isEmpty ? 'Restaurante selecionado' : name;
+  }
+
+  Widget _restaurantCard(BuildContext context) {
+    final activeRestaurants = _session.restaurants
+        .where((r) => !jsonBool(r, 'archived'))
+        .toList();
+    final rest = _session.selectedRestaurantId;
+    return PosCard(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final info = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: PosColors.blue.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.storefront_outlined,
+                  color: PosColors.blue,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'RESTAURANTE ATUAL',
+                      style: TextStyle(
+                        fontSize: 11,
+                        letterSpacing: 0.8,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _restaurantName,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'As reservas, bloqueios e mesas abaixo pertencem a este restaurante.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: PosColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+          if (activeRestaurants.isEmpty) return info;
+          final selectedId = activeRestaurants.any(
+            (r) => jsonString(r, 'id') == rest,
+          )
+              ? rest!
+              : jsonString(activeRestaurants.first, 'id');
+          final narrow = constraints.maxWidth < 640;
+          final selector = SizedBox(
+            width: narrow ? constraints.maxWidth : 260,
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Restaurante',
+                isDense: true,
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: const Key('reservations-restaurant-selector'),
+                  value: selectedId,
+                  isDense: true,
+                  isExpanded: true,
+                  items: [
+                    for (final r in activeRestaurants)
+                      DropdownMenuItem(
+                        value: jsonString(r, 'id'),
+                        child: Text(
+                          jsonString(r, 'name'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null &&
+                        value != _session.selectedRestaurantId) {
+                      _session.selectRestaurant(value);
+                    }
+                  },
+                ),
+              ),
+            ),
+          );
+          if (narrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [info, const SizedBox(height: 12), selector],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: info),
+              const SizedBox(width: 16),
+              selector,
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   Future<void> _openEditor({Map<String, dynamic>? existing}) async {
     final rest = _session.selectedRestaurantId;
@@ -424,6 +552,8 @@ class _ReservationsPageState extends State<ReservationsPage> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          _restaurantCard(context),
           const SizedBox(height: 16),
           PosCard(
             padding: const EdgeInsets.all(14),

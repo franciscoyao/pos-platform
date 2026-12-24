@@ -8,7 +8,7 @@ Phase 13 makes the customer-facing website editable from **Flutter Admin → Res
 - **Website content:** Portuguese and English description and About text, website URL, map link, “hours to be confirmed” flag and PT/EN note.
 - **Opening hours:** multiple opening periods per weekday (for example lunch `11:30–15:00` and dinner `18:00–22:30`), saved per service (`all`, `dine_in`, `takeaway`, `reservation`). Service-specific rows fall back to `all`; legacy lunch/dinner rows are mirrored for `all`/`dine_in` only.
 - **Holiday closures and date overrides:** close a specific date with a reason, or set special opening periods for that date, per service. Deleting an override removes the matching legacy closure too. Public dine-in and takeaway status are computed independently in the restaurant timezone.
-- **Logos, covers and product photos:** upload from a local file path, preview, and delete. Product photos are managed in **Menus**; products also keep allergens, dietary info, modifiers, sold-out and published state.
+- **Logos, covers and product photos:** choose a local image with the native file picker, preview, upload and delete. Product photos are managed in **Menus**; products also keep allergens, dietary info, modifiers, sold-out and published state.
 - **Preview and publishing:** **Pré-visualizar site** shows the same content the public API exposes (including menus) before publishing. **Publicar site** / **Ocultar site** toggles `website_published`; hidden or archived restaurants are excluded from all public endpoints.
 
 ## Public API behaviour

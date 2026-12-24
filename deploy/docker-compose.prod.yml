@@ -1,0 +1,30 @@
+# Production overlay for the root docker-compose.yml.
+# Start from the repository root with:
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build --wait
+# The API and PostgreSQL ports stay private; only Caddy is published on ports 80/443.
+
+services:
+  db:
+    ports: !reset []
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    ports: !reset []
+    environment:
+      APP_ENV: production
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

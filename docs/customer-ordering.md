@@ -19,6 +19,7 @@ in-store: the website never processes online payments or collects card details.
   seat/complete actions and blocked periods.
 - `backend/db/migrations/00008_customer_ordering.sql`: restaurant ordering
   settings and order channel/customer/pickup/public-reference/status fields.
+- `backend/db/migrations/00018_add_customer_email.sql`: customer email on orders.
 - `backend/db/migrations/00009_qr_table_ordering.sql`: index on
   `order_events (session_id, id)` for public session event replay.
 - `backend/db/migrations/00010_table_reservations.sql`: reservation settings on
@@ -48,7 +49,7 @@ in-store: the website never processes online payments or collects card details.
    restaurant across refreshes.
 5. Edit cart items (modifiers, quantity, notes), remove items and review
    subtotal/total.
-6. Checkout: name, phone, optional notes, pickup date and time slot. Only slots
+6. Checkout: required name, phone and email, optional notes, pickup date and time slot. Only slots
    inside opening hours and outside closures with remaining capacity are offered.
    The page displays **"Pay at the restaurant when collecting your order."** and
    never collects payment or card details.
@@ -157,7 +158,7 @@ Public (no bearer token; `/api/v1/public/*` is whitelisted in auth middleware):
 | `GET` | `/api/v1/public/restaurants/{restaurantId}` | Restaurant details, hours and closures |
 | `GET` | `/api/v1/public/restaurants/{restaurantId}/menu?type=takeaway\|dine_in` | Public menu with modifiers and availability |
 | `GET` | `/api/v1/public/restaurants/{restaurantId}/pickup-slots?date=YYYY-MM-DD` | Available pickup slots and remaining capacity |
-| `POST` | `/api/v1/public/restaurants/{restaurantId}/takeaway-orders` | Submit a takeaway order with pickup time |
+| `POST` | `/api/v1/public/restaurants/{restaurantId}/takeaway-orders` | Submit a takeaway order with pickup time and customer email |
 | `GET` | `/api/v1/public/orders/{reference}` | Track a takeaway order by public reference |
 | `GET` | `/api/v1/public/qr/{restaurantId}?table={token}` | Resolve table QR to restaurant, table and active session (or `requires_staff_open`) |
 | `POST` | `/api/v1/public/qr/{restaurantId}/orders` | Submit a QR round to the open table session (idempotent `submission_id`) |
@@ -252,7 +253,7 @@ Both customer apps are built statically into their own `dist/` folders:
 
 `docker-compose.yml` mounts `./web/brasa-de-miraflores/dist` at
 `/srv/brasa-de-miraflores` and `./web/brasa-quente/dist` at
-`/srv/brasa-quente`. `Caddyfile` serves each under its path prefix with
+`/srv/brasa-quente`. `deploy/Caddyfile` serves each under its path prefix with
 `try_files {path} /index.html`, so direct navigation to deep links such as
 `/brasa-de-miraflores/restaurants/<id>/menu`, `/brasa-de-miraflores/order/<reference>`,
 `/brasa-quente/qr/<restaurantId>?table=<token>`,
@@ -266,6 +267,10 @@ proxies `/api` to `http://localhost:8080`. Set `VITE_API_BASE_URL` at build time
 only when the API is hosted on a different origin. Set
 `CUSTOMER_BASE_URL_BRASA_DE_MIRAFLORES` / `CUSTOMER_BASE_URL_BRASA_QUENTE` on the
 API so QR codes embed the correct site URL.
+
+For a public server, use `./scripts/deploy-prod.sh` with `deploy/docker-compose.prod.yml`;
+it removes published DB/API ports and serves the sites over HTTPS through Caddy. See
+[deploy/README.md](../deploy/README.md).
 
 ## Local verification on macOS
 

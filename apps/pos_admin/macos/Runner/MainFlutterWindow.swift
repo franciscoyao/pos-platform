@@ -11,5 +11,17 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
+    makeKeyAndOrderFront(nil)
+    NSApplication.shared.bringToFront()
+  }
+}
+
+extension NSApplication {
+  func bringToFront() {
+    if #available(macOS 14.0, *) {
+      activate()
+    } else {
+      activate(ignoringOtherApps: true)
+    }
   }
 }

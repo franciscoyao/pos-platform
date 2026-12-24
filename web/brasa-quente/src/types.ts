@@ -135,6 +135,7 @@ export interface PublicProduct {
   available: boolean;
   sort_order: number;
   has_photo: boolean;
+  photo_updated_at?: string | null;
   daily_special?: boolean;
   modifier_groups: PublicModifierGroup[];
 }
@@ -142,6 +143,7 @@ export interface PublicProduct {
 export interface MenuCategory {
   id: string;
   menu_id: string;
+  parent_id?: string | null;
   name_pt: string;
   name_en: string;
   sort_order: number;
@@ -152,7 +154,6 @@ export interface PublicMenu {
   type: string;
   name: string;
   active?: boolean;
-  status?: 'draft' | 'published' | 'archived' | string;
   menu_available?: boolean;
   available_from?: string | null;
   available_until?: string | null;
@@ -240,6 +241,7 @@ export interface TakeawayOrderBody {
   submission_id: string;
   customer_name: string;
   customer_phone: string;
+  customer_email: string;
   pickup_at: string;
   notes: string;
   items: {

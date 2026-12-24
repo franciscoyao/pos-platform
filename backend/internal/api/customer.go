@@ -110,6 +110,7 @@ type publicProductDTO struct {
 	Available      bool                     `json:"available"`
 	SortOrder      int                      `json:"sort_order"`
 	HasPhoto       bool                     `json:"has_photo"`
+	PhotoUpdatedAt *time.Time               `json:"photo_updated_at"`
 	DailySpecial   bool                     `json:"daily_special"`
 	ModifierGroups []publicModifierGroupDTO `json:"modifier_groups"`
 }
@@ -119,7 +120,6 @@ type publicMenuDTO struct {
 	Type           string             `json:"type"`
 	Name           string             `json:"name"`
 	Active         bool               `json:"active"`
-	Status         string             `json:"status"`
 	MenuAvailable  bool               `json:"menu_available"`
 	AvailableFrom  *string            `json:"available_from"`
 	AvailableUntil *string            `json:"available_until"`
@@ -192,6 +192,7 @@ type customerOrderDTO struct {
 	Status            string         `json:"status"`
 	CustomerName      string         `json:"customer_name"`
 	CustomerPhone     string         `json:"customer_phone"`
+	CustomerEmail     string         `json:"customer_email"`
 	SessionID         *string        `json:"session_id"`
 	TableLabel        string         `json:"table_label"`
 	RoundNumber       int            `json:"round_number"`
@@ -216,6 +217,7 @@ type publicTakeawayBody struct {
 	SubmissionID string           `json:"submission_id"`
 	CustomerName string           `json:"customer_name"`
 	Phone        string           `json:"customer_phone"`
+	Email        string           `json:"customer_email,omitempty"`
 	PickupAt     string           `json:"pickup_at"`
 	Notes        string           `json:"notes"`
 	Items        []orderItemInput `json:"items"`
@@ -377,7 +379,7 @@ func (s *server) publicMenu(ctx context.Context, q *sqlc.Queries, restID uuid.UU
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return publicMenuDTO{
-				RestaurantID: restID.String(), Type: menuType, Name: "", Active: false, Status: "draft", MenuAvailable: false,
+				RestaurantID: restID.String(), Type: menuType, Name: "", Active: false, MenuAvailable: false,
 				AvailableDays: []int{}, Categories: []categoryDTO{},
 				Products: []publicProductDTO{}, GeneratedAt: time.Now().UTC(),
 			}, nil
@@ -390,131 +392,105 @@ func (s *server) publicMenu(ctx context.Context, q *sqlc.Queries, restID uuid.UU
 		loc = restaurantLocation(rest)
 	}
 	now := time.Now()
-	if menu.Status != "published" {
-		return publicMenuDTO{
-			RestaurantID: restID.String(), Type: menu.Type, Name: menu.Name,
-			Active: false, Status: menu.Status, MenuAvailable: false,
-			AvailableFrom: formatOptionalDate(menu.AvailableFrom), AvailableUntil: formatOptionalDate(menu.AvailableUntil),
-			AvailableDays: nonNilInts(daysToInts(menu.AvailableDays)), Categories: []categoryDTO{}, Products: []publicProductDTO{},
-			GeneratedAt: time.Now().UTC(),
-		}, nil
-	}
-	snap, err := loadPublishedMenuSnapshot(ctx, q, menu)
-	if err != nil {
-		return publicMenuDTO{}, err
-	}
-	if snap == nil {
-		return publicMenuDTO{
-			RestaurantID: restID.String(), Type: menu.Type, Name: menu.Name,
-			Active: false, Status: menu.Status, MenuAvailable: false,
-			AvailableFrom: formatOptionalDate(menu.AvailableFrom), AvailableUntil: formatOptionalDate(menu.AvailableUntil),
-			AvailableDays: nonNilInts(daysToInts(menu.AvailableDays)), Categories: []categoryDTO{}, Products: []publicProductDTO{},
-			GeneratedAt: time.Now().UTC(),
-		}, nil
-	}
-	menuRow, err := snapshotMenuRow(menu, *snap)
-	if err != nil {
-		return publicMenuDTO{}, err
-	}
-	menuAvailable := menuAvailableNow(menuRow, now, loc)
-	groupMap := map[uuid.UUID]menuSnapshotModifierGroup{}
-	if snap.ModifierGroups != nil {
-		groupMap, err = snapshotModifierGroupsByID(*snap)
-		if err != nil {
-			return publicMenuDTO{}, err
-		}
-	}
+	menuAvailable := menuAvailableNow(menu, now, loc)
 	out := publicMenuDTO{
-		RestaurantID: restID.String(), Type: menu.Type, Name: menuRow.Name,
-		Active: menuRow.Active, Status: menu.Status, MenuAvailable: menuAvailable,
-		AvailableFrom: formatOptionalDate(menuRow.AvailableFrom), AvailableUntil: formatOptionalDate(menuRow.AvailableUntil),
-		AvailableDays: nonNilInts(daysToInts(menuRow.AvailableDays)),
-		Categories:    make([]categoryDTO, 0, len(snap.Categories)),
-		Products:      make([]publicProductDTO, 0, len(snap.Products)),
+		RestaurantID: restID.String(), Type: menu.Type, Name: menu.Name,
+		Active: menu.Active, MenuAvailable: menuAvailable,
+		AvailableFrom: formatOptionalDate(menu.AvailableFrom), AvailableUntil: formatOptionalDate(menu.AvailableUntil),
+		AvailableDays: nonNilInts(daysToInts(menu.AvailableDays)),
+		Categories:    []categoryDTO{},
+		Products:      []publicProductDTO{},
 		GeneratedAt:   time.Now().UTC(),
 	}
-	for _, c := range snap.Categories {
-		id, err := uuid.Parse(c.ID)
-		if err != nil {
-			return publicMenuDTO{}, errInvalidSnapshot("category id")
+	cats, err := q.ListCategoriesByMenu(ctx, menu.ID)
+	if err != nil {
+		return publicMenuDTO{}, err
+	}
+	activeCats := make(map[uuid.UUID]sqlc.MenuCategory, len(cats))
+	for _, c := range cats {
+		activeCats[c.ID] = c
+	}
+	out.Categories = make([]categoryDTO, 0, len(cats))
+	for _, c := range cats {
+		var parentID *string
+		if c.ParentID.Valid {
+			pid := uuid.UUID(c.ParentID.Bytes)
+			if parent, ok := activeCats[pid]; ok && pid != c.ID && !parent.ParentID.Valid {
+				id := pid.String()
+				parentID = &id
+			}
 		}
 		out.Categories = append(out.Categories, categoryDTO{
-			ID: id.String(), MenuID: menu.ID.String(), NamePt: c.NamePt, NameEn: c.NameEn, SortOrder: c.SortOrder,
+			ID: c.ID.String(), MenuID: menu.ID.String(), ParentID: parentID,
+			NamePt: c.NamePt, NameEn: c.NameEn, SortOrder: int(c.SortOrder),
 		})
 	}
-	for _, sp := range snap.Products {
-		productRow, err := sp.productRow(menu.ID)
-		if err != nil {
-			return publicMenuDTO{}, err
-		}
-		if !productRow.Enabled || !menuAvailable {
+	products, err := q.ListProductsByMenu(ctx, menu.ID)
+	if err != nil {
+		return publicMenuDTO{}, err
+	}
+	out.Products = make([]publicProductDTO, 0, len(products))
+	for _, p := range products {
+		if !p.Enabled || !menuAvailable {
 			continue
 		}
-		availableNow := productRow.InStock && productAvailableNow(productRow, now, loc)
-		allergens := productRow.Allergens
+		row := sqlc.Product{
+			AvailableFrom: p.AvailableFrom, AvailableUntil: p.AvailableUntil,
+			AvailableDays: p.AvailableDays, AvailableStartTime: p.AvailableStartTime,
+			AvailableEndTime: p.AvailableEndTime,
+		}
+		availableNow := p.InStock && productAvailableNow(row, now, loc)
+		allergens := p.Allergens
 		if allergens == nil {
 			allergens = []string{}
 		}
-		dietary := productRow.Dietary
+		dietary := p.Dietary
 		if dietary == nil {
 			dietary = []string{}
 		}
+		var photoUpdatedAt *time.Time
+		if p.HasPhoto {
+			t := p.UpdatedAt
+			photoUpdatedAt = &t
+		}
 		dto := publicProductDTO{
-			ID: productRow.ID.String(), CategoryID: optionalUUIDPtr(productRow.CategoryID),
-			NamePt: productRow.NamePt, NameEn: productRow.NameEn,
-			DescriptionPt: productRow.DescriptionPt, DescriptionEn: productRow.DescriptionEn,
-			PriceCents: productRow.PriceCents, VatRateBps: productRow.VatRateBps,
-			Allergens: allergens, Dietary: dietary, Station: productRow.Station,
-			InStock: productRow.InStock, Available: availableNow, SortOrder: int(productRow.SortOrder),
-			HasPhoto: sp.Photo != nil, DailySpecial: productRow.DailySpecial,
+			ID: p.ID.String(), CategoryID: optionalUUIDPtr(p.CategoryID),
+			NamePt: p.NamePt, NameEn: p.NameEn,
+			DescriptionPt: p.DescriptionPt, DescriptionEn: p.DescriptionEn,
+			PriceCents: p.PriceCents, VatRateBps: p.VatRateBps,
+			Allergens: allergens, Dietary: dietary, Station: p.Station,
+			InStock: p.InStock, Available: availableNow, SortOrder: int(p.SortOrder),
+			HasPhoto: p.HasPhoto, DailySpecial: p.DailySpecial,
+			PhotoUpdatedAt: photoUpdatedAt,
 			ModifierGroups: []publicModifierGroupDTO{},
 		}
-		if snap.ModifierGroups != nil {
-			for _, raw := range sp.ModifierGroupIDs {
-				gid, err := uuid.Parse(raw)
-				if err != nil {
-					return publicMenuDTO{}, errInvalidSnapshot("product modifier group id")
-				}
-				g, ok := groupMap[gid]
-				if !ok {
-					continue
-				}
-				pg := publicModifierGroupDTO{
-					ID: g.ID, NamePt: g.NamePt, NameEn: g.NameEn, Required: g.Required,
-					MinSelections: g.MinSelections, MaxSelections: g.MaxSelections,
-					SortOrder: g.SortOrder, Options: make([]publicModifierOptionDTO, 0, len(g.Options)),
-				}
-				for _, o := range g.Options {
-					pg.Options = append(pg.Options, publicModifierOptionDTO{
-						ID: o.ID, GroupID: o.GroupID, NamePt: o.NamePt, NameEn: o.NameEn,
-						PriceAdjustmentCents: o.PriceAdjustmentCents, SortOrder: o.SortOrder,
-					})
-				}
-				dto.ModifierGroups = append(dto.ModifierGroups, pg)
+		groups, err := q.ListModifierGroupsForProduct(ctx, p.ID)
+		if err != nil {
+			return publicMenuDTO{}, err
+		}
+		for _, g := range groups {
+			if g.ArchivedAt.Valid || g.RestaurantID != restID {
+				continue
 			}
-		} else {
-			groups, err := q.ListModifierGroupsForProduct(ctx, productRow.ID)
+			options, err := q.ListModifierOptionsByGroup(ctx, g.ID)
 			if err != nil {
 				return publicMenuDTO{}, err
 			}
-			for _, g := range groups {
-				options, err := q.ListModifierOptionsByGroup(ctx, g.ID)
-				if err != nil {
-					return publicMenuDTO{}, err
-				}
-				pg := publicModifierGroupDTO{
-					ID: g.ID.String(), NamePt: g.NamePt, NameEn: g.NameEn, Required: g.Required,
-					MinSelections: int(g.MinSelections), MaxSelections: int(g.MaxSelections),
-					SortOrder: int(g.SortOrder), Options: make([]publicModifierOptionDTO, 0, len(options)),
-				}
-				for _, o := range options {
-					pg.Options = append(pg.Options, publicModifierOptionDTO{
-						ID: o.ID.String(), GroupID: o.GroupID.String(), NamePt: o.NamePt, NameEn: o.NameEn,
-						PriceAdjustmentCents: o.PriceAdjustmentCents, SortOrder: int(o.SortOrder),
-					})
-				}
-				dto.ModifierGroups = append(dto.ModifierGroups, pg)
+			pg := publicModifierGroupDTO{
+				ID: g.ID.String(), NamePt: g.NamePt, NameEn: g.NameEn, Required: g.Required,
+				MinSelections: int(g.MinSelections), MaxSelections: int(g.MaxSelections),
+				SortOrder: int(g.SortOrder), Options: make([]publicModifierOptionDTO, 0, len(options)),
 			}
+			for _, o := range options {
+				if o.ArchivedAt.Valid {
+					continue
+				}
+				pg.Options = append(pg.Options, publicModifierOptionDTO{
+					ID: o.ID.String(), GroupID: o.GroupID.String(), NamePt: o.NamePt, NameEn: o.NameEn,
+					PriceAdjustmentCents: o.PriceAdjustmentCents, SortOrder: int(o.SortOrder),
+				})
+			}
+			dto.ModifierGroups = append(dto.ModifierGroups, pg)
 		}
 		out.Products = append(out.Products, dto)
 	}
@@ -676,7 +652,7 @@ func (s *server) customerOrderDetail(ctx context.Context, q *sqlc.Queries, order
 	out := customerOrderDTO{
 		ID: order.ID.String(), RestaurantID: order.RestaurantID.String(), Reference: ref,
 		Channel: order.Channel, Status: order.Status, CustomerName: order.CustomerName,
-		CustomerPhone: order.CustomerPhone, SessionID: optionalUUIDPtr(order.SessionID),
+		CustomerPhone: order.CustomerPhone, CustomerEmail: order.CustomerEmail, SessionID: optionalUUIDPtr(order.SessionID),
 		RoundNumber: int(order.RoundNumber), PickupNumber: order.PickupNumber, PickupAt: optionalTime(order.PickupAt),
 		EstimatedPickupAt: estimatedPickupAt, NoShow: order.Status == "no_show",
 		Notes: order.Notes, RejectionReason: order.RejectionReason, Items: make([]orderItemDTO, 0, len(items)),
@@ -952,6 +928,18 @@ type submittedPublicOrder struct {
 	events []pendingEvent
 }
 
+func validEmailAddress(value string) bool {
+	at := strings.IndexByte(value, '@')
+	if at <= 0 || at != strings.LastIndexByte(value, '@') || at == len(value)-1 {
+		return false
+	}
+	if strings.ContainsAny(value, " \t\r\n") {
+		return false
+	}
+	domain := value[at+1:]
+	return strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
+}
+
 func (s *server) submitPublicTakeawayOrder(ctx context.Context, rest sqlc.Restaurant, body publicTakeawayBody) (submittedPublicOrder, error) {
 	submissionID, err := uuid.Parse(strings.TrimSpace(body.SubmissionID))
 	if err != nil {
@@ -986,6 +974,12 @@ func (s *server) submitPublicTakeawayOrder(ctx context.Context, rest sqlc.Restau
 	for _, r := range phone {
 		if !(r >= '0' && r <= '9') && r != ' ' && r != '+' && r != '-' && r != '(' && r != ')' && r != '.' {
 			return submittedPublicOrder{}, errUnprocessable("customer_phone contains invalid characters")
+		}
+	}
+	email := strings.ToLower(trimmed(body.Email))
+	if email != "" {
+		if len([]rune(email)) > 254 || !validEmailAddress(email) {
+			return submittedPublicOrder{}, errUnprocessable("customer_email must be a valid email address")
 		}
 	}
 	notes := trimmed(body.Notes)
@@ -1092,7 +1086,7 @@ func (s *server) submitPublicTakeawayOrder(ctx context.Context, rest sqlc.Restau
 		created, err = q.CreateCustomerOrder(ctx, sqlc.CreateCustomerOrderParams{
 			RestaurantID: rest.ID, Type: "takeaway", RoundNumber: 1, SubmissionID: submissionID,
 			PickupNumber: &next, Notes: notes, Channel: "customer_web", CustomerName: name,
-			CustomerPhone: phone, PickupAt: pgtype.Timestamptz{Time: pickupAt, Valid: true},
+			CustomerPhone: phone, CustomerEmail: email, PickupAt: pgtype.Timestamptz{Time: pickupAt, Valid: true},
 			PublicRef: &ref, Status: status,
 		})
 		if err != nil {
@@ -1651,7 +1645,7 @@ func (s *server) customerOrdersForRestaurant(ctx context.Context, q *sqlc.Querie
 			ID: r.ID, RestaurantID: r.RestaurantID, SessionID: r.SessionID, TableID: r.TableID,
 			Type: r.Type, RoundNumber: r.RoundNumber, SubmissionID: r.SubmissionID, CreatedBy: r.CreatedBy,
 			PickupNumber: r.PickupNumber, Notes: r.Notes, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-			Channel: r.Channel, CustomerName: r.CustomerName, CustomerPhone: r.CustomerPhone,
+			Channel: r.Channel, CustomerName: r.CustomerName, CustomerPhone: r.CustomerPhone, CustomerEmail: r.CustomerEmail,
 			PickupAt: r.PickupAt, PublicRef: r.PublicRef, Status: r.Status, RejectionReason: r.RejectionReason,
 			AcceptedAt: r.AcceptedAt, CollectedAt: r.CollectedAt,
 		}

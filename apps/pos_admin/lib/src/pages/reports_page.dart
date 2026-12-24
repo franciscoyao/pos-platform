@@ -19,7 +19,7 @@ class ReportsPage extends StatefulWidget {
   State<ReportsPage> createState() => _ReportsPageState();
 }
 
-class _ReportsPageState extends State<ReportsPage> {
+class _ReportsPageState extends State<ReportsPage> with AutoRefreshMixin<ReportsPage> {
   final _fromCtrl = TextEditingController();
   final _toCtrl = TextEditingController();
   final _timezoneCtrl = TextEditingController();
@@ -29,6 +29,8 @@ class _ReportsPageState extends State<ReportsPage> {
   bool _loading = true;
   bool _exporting = false;
   String? _error;
+  int _loadSeq = 0;
+  Map<String, String> _appliedQuery = const {};
 
   AdminSession get _session => widget.session;
 
@@ -46,33 +48,55 @@ class _ReportsPageState extends State<ReportsPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  @override
+  Future<void> autoRefresh() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
     if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final seq = ++_loadSeq;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final query = <String, String>{};
-      if (_restaurantId.isNotEmpty) query['restaurantId'] = _restaurantId;
-      final from = _fromCtrl.text.trim();
-      final to = _toCtrl.text.trim();
-      final timezone = _timezoneCtrl.text.trim();
-      if (from.isNotEmpty) query['from'] = from;
-      if (to.isNotEmpty) query['to'] = to;
-      if (timezone.isNotEmpty) query['timezone'] = timezone;
+      final Map<String, String> query;
+      if (silent) {
+        query = _appliedQuery;
+      } else {
+        final next = <String, String>{};
+        if (_restaurantId.isNotEmpty) next['restaurantId'] = _restaurantId;
+        final from = _fromCtrl.text.trim();
+        final to = _toCtrl.text.trim();
+        final timezone = _timezoneCtrl.text.trim();
+        if (from.isNotEmpty) next['from'] = from;
+        if (to.isNotEmpty) next['to'] = to;
+        if (timezone.isNotEmpty) next['timezone'] = timezone;
+        query = next;
+        _appliedQuery = next;
+      }
       final data = await _session.api.getJson(
         '/api/v1/reports/sales',
         query: query.isEmpty ? null : query,
       );
-      if (!mounted) return;
-      setState(() => _report = jsonMap(data));
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _report = jsonMap(data);
+        _error = null;
+      });
     } on PosApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = error.message);
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = errorText(error));
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = errorText(error));
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -122,12 +146,6 @@ class _ReportsPageState extends State<ReportsPage> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                PosButton(
-                  label: 'Atualizar',
-                  icon: Icons.refresh_rounded,
-                  variant: PosButtonVariant.secondary,
-                  onPressed: _loading ? null : _load,
-                ),
                 PosButton(
                   label: 'Exportar CSV',
                   icon: Icons.table_view_rounded,

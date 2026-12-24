@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pos_core/pos_core.dart';
 
 import '../state/admin_session.dart';
+import '../ui/ui_helpers.dart';
 
 class ShiftsPage extends StatefulWidget {
   const ShiftsPage({super.key, required this.session});
@@ -11,10 +12,11 @@ class ShiftsPage extends StatefulWidget {
   State<ShiftsPage> createState() => _ShiftsPageState();
 }
 
-class _ShiftsPageState extends State<ShiftsPage> {
+class _ShiftsPageState extends State<ShiftsPage> with AutoRefreshMixin<ShiftsPage> {
   List<Map<String, dynamic>> _shifts = [];
   bool _loading = true;
   String? _error;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -22,20 +24,34 @@ class _ShiftsPageState extends State<ShiftsPage> {
     _load();
   }
 
-  Future<void> _load() async {
+  @override
+  Future<void> autoRefresh() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
     final rest = widget.session.selectedRestaurantId;
     if (rest == null) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final seq = ++_loadSeq;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final data = await widget.session.api.getJson('/api/v1/restaurants/$rest/shifts');
-      if (mounted) setState(() => _shifts = jsonMapList(data));
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _shifts = jsonMapList(data);
+        _error = null;
+      });
     } on PosApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = e.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -50,10 +66,9 @@ class _ShiftsPageState extends State<ShiftsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PosPageHeader(
+          const PosPageHeader(
             title: 'Turnos de caixa',
             subtitle: 'Resumo de abertura, vendas em dinheiro, movimentos e fecho.',
-            trailing: PosButton(label: 'Atualizar', icon: Icons.refresh_rounded, variant: PosButtonVariant.secondary, onPressed: _load),
           ),
           const SizedBox(height: 16),
           if (_loading) const PosLoadingIndicator(),

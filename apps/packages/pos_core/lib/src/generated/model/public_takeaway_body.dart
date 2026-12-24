@@ -13,6 +13,7 @@ part of pos_core_api;
 class PublicTakeawayBody {
   /// Returns a new [PublicTakeawayBody] instance.
   PublicTakeawayBody({
+    this.customerEmail,
     required this.customerName,
     required this.customerPhone,
     this.items = const [],
@@ -20,6 +21,14 @@ class PublicTakeawayBody {
     required this.pickupAt,
     required this.submissionId,
   });
+
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  String? customerEmail;
 
   String customerName;
 
@@ -35,6 +44,7 @@ class PublicTakeawayBody {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is PublicTakeawayBody &&
+    other.customerEmail == customerEmail &&
     other.customerName == customerName &&
     other.customerPhone == customerPhone &&
     _deepEquality.equals(other.items, items) &&
@@ -45,6 +55,7 @@ class PublicTakeawayBody {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (customerEmail == null ? 0 : customerEmail!.hashCode) +
     (customerName.hashCode) +
     (customerPhone.hashCode) +
     (items == null ? 0 : items!.hashCode) +
@@ -53,10 +64,15 @@ class PublicTakeawayBody {
     (submissionId.hashCode);
 
   @override
-  String toString() => 'PublicTakeawayBody[customerName=$customerName, customerPhone=$customerPhone, items=$items, notes=$notes, pickupAt=$pickupAt, submissionId=$submissionId]';
+  String toString() => 'PublicTakeawayBody[customerEmail=$customerEmail, customerName=$customerName, customerPhone=$customerPhone, items=$items, notes=$notes, pickupAt=$pickupAt, submissionId=$submissionId]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+    if (this.customerEmail != null) {
+      json[r'customer_email'] = this.customerEmail;
+    } else {
+      json[r'customer_email'] = null;
+    }
       json[r'customer_name'] = this.customerName;
       json[r'customer_phone'] = this.customerPhone;
     if (this.items != null) {
@@ -96,6 +112,7 @@ class PublicTakeawayBody {
       }());
 
       return PublicTakeawayBody(
+        customerEmail: mapValueOfType<String>(json, r'customer_email'),
         customerName: mapValueOfType<String>(json, r'customer_name')!,
         customerPhone: mapValueOfType<String>(json, r'customer_phone')!,
         items: OrderItemInput.listFromJson(json[r'items']),

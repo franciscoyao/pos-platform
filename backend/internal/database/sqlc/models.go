@@ -124,19 +124,16 @@ type KdsTicket struct {
 }
 
 type Menu struct {
-	ID               uuid.UUID          `json:"id"`
-	RestaurantID     uuid.UUID          `json:"restaurant_id"`
-	Type             string             `json:"type"`
-	Name             string             `json:"name"`
-	CreatedAt        time.Time          `json:"created_at"`
-	UpdatedAt        time.Time          `json:"updated_at"`
-	Active           bool               `json:"active"`
-	AvailableFrom    pgtype.Date        `json:"available_from"`
-	AvailableUntil   pgtype.Date        `json:"available_until"`
-	AvailableDays    []int16            `json:"available_days"`
-	Status           string             `json:"status"`
-	PublishedAt      pgtype.Timestamptz `json:"published_at"`
-	PublishedVersion int32              `json:"published_version"`
+	ID             uuid.UUID   `json:"id"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+	Type           string      `json:"type"`
+	Name           string      `json:"name"`
+	CreatedAt      time.Time   `json:"created_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+	Active         bool        `json:"active"`
+	AvailableFrom  pgtype.Date `json:"available_from"`
+	AvailableUntil pgtype.Date `json:"available_until"`
+	AvailableDays  []int16     `json:"available_days"`
 }
 
 type MenuCategory struct {
@@ -148,16 +145,7 @@ type MenuCategory struct {
 	ArchivedAt pgtype.Timestamptz `json:"archived_at"`
 	CreatedAt  time.Time          `json:"created_at"`
 	UpdatedAt  time.Time          `json:"updated_at"`
-}
-
-type MenuVersion struct {
-	ID        uuid.UUID   `json:"id"`
-	MenuID    uuid.UUID   `json:"menu_id"`
-	Version   int32       `json:"version"`
-	Note      string      `json:"note"`
-	Snapshot  []byte      `json:"snapshot"`
-	CreatedBy pgtype.UUID `json:"created_by"`
-	CreatedAt time.Time   `json:"created_at"`
+	ParentID   pgtype.UUID        `json:"parent_id"`
 }
 
 type ModifierGroup struct {
@@ -207,6 +195,7 @@ type Order struct {
 	RejectionReason string             `json:"rejection_reason"`
 	AcceptedAt      pgtype.Timestamptz `json:"accepted_at"`
 	CollectedAt     pgtype.Timestamptz `json:"collected_at"`
+	CustomerEmail   string             `json:"customer_email"`
 }
 
 type OrderEvent struct {
@@ -348,9 +337,12 @@ type Product struct {
 }
 
 type ProductModifierGroup struct {
-	ProductID uuid.UUID `json:"product_id"`
-	GroupID   uuid.UUID `json:"group_id"`
-	SortOrder int32     `json:"sort_order"`
+	ProductID     uuid.UUID `json:"product_id"`
+	GroupID       uuid.UUID `json:"group_id"`
+	SortOrder     int32     `json:"sort_order"`
+	Required      bool      `json:"required"`
+	MinSelections int32     `json:"min_selections"`
+	MaxSelections int32     `json:"max_selections"`
 }
 
 type ProductPhoto struct {

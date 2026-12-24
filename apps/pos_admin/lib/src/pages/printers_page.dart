@@ -13,13 +13,14 @@ class PrintersPage extends StatefulWidget {
   State<PrintersPage> createState() => _PrintersPageState();
 }
 
-class _PrintersPageState extends State<PrintersPage> {
+class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<PrintersPage> {
   List<Map<String, dynamic>> _printers = [];
   List<Map<String, dynamic>> _jobs = [];
   List<Map<String, dynamic>> _stations = [];
   bool _loading = true;
   bool _printing = false;
   String? _error;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -27,30 +28,40 @@ class _PrintersPageState extends State<PrintersPage> {
     _load();
   }
 
-  Future<void> _load() async {
+  @override
+  Future<void> autoRefresh() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
     final rest = widget.session.selectedRestaurantId;
     if (rest == null) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final seq = ++_loadSeq;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait([
         widget.session.api.getJson('/api/v1/restaurants/$rest/printers'),
         widget.session.api.getJson('/api/v1/restaurants/$rest/print-jobs'),
         widget.session.api.getJson('/api/v1/restaurants/$rest/station-settings'),
       ]);
-      if (mounted) {
-        setState(() {
-          _printers = jsonMapList(results[0]);
-          _jobs = jsonMapList(results[1]);
-          _stations = jsonMapList(results[2]);
-        });
-      }
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _printers = jsonMapList(results[0]);
+        _jobs = jsonMapList(results[1]);
+        _stations = jsonMapList(results[2]);
+        _error = null;
+      });
     } on PosApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = e.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -456,12 +467,7 @@ class _PrintersPageState extends State<PrintersPage> {
               ),
             ),
           const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(child: Text('Trabalhos de impressão recentes', style: Theme.of(context).textTheme.titleMedium)),
-              IconButton(tooltip: 'Atualizar', icon: const Icon(Icons.refresh), onPressed: _load),
-            ],
-          ),
+          Text('Trabalhos de impressão recentes', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           if (_jobs.isEmpty)
             const Text('Sem trabalhos de impressão.', style: TextStyle(color: PosColors.textSecondary))

@@ -282,7 +282,7 @@ func (s *server) registerModifiers(h huma.API) {
 		OperationID: "archiveModifierGroup",
 		Method:      http.MethodDelete,
 		Path:        "/api/v1/modifier-groups/{groupId}",
-		Summary:     "Archive a modifier group",
+		Summary:     "Delete a modifier group",
 		Tags:        []string{"modifiers"},
 	}, func(ctx context.Context, input *struct {
 		GroupID string `path:"groupId"`
@@ -302,7 +302,7 @@ func (s *server) registerModifiers(h huma.API) {
 		if _, err := s.authorizeRestaurant(ctx, user, group.RestaurantID, adminRole...); err != nil {
 			return nil, err
 		}
-		if _, err := s.q.ArchiveModifierGroup(ctx, groupID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := s.q.DeleteModifierGroup(ctx, groupID); err != nil {
 			return nil, mapDBError(err, "")
 		}
 		return &struct{}{}, nil

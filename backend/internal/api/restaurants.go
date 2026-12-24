@@ -768,6 +768,43 @@ func (s *server) registerRestaurants(h huma.API) {
 	})
 
 	huma.Register(h, huma.Operation{
+		OperationID: "restoreRestaurant",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/restaurants/{restaurantId}/restore",
+		Summary:     "Restore an archived restaurant",
+		Tags:        []string{"restaurants"},
+	}, func(ctx context.Context, input *struct {
+		RestaurantID string `path:"restaurantId"`
+	}) (*struct{ Body restaurantDTO }, error) {
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		id, err := parseUUID(input.RestaurantID, "restaurantId")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.authorizeRestaurant(ctx, user, id, adminRole...); err != nil {
+			return nil, err
+		}
+		rest, err := s.q.GetRestaurant(ctx, id)
+		if err != nil {
+			return nil, mapDBError(err, "restaurant not found")
+		}
+		if rest.ArchivedAt.Valid {
+			rest, err = s.q.RestoreRestaurant(ctx, id)
+			if err != nil {
+				return nil, mapDBError(err, "restaurant not found")
+			}
+		}
+		dto, err := s.restaurantDTOFor(ctx, s.q, rest)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		return &struct{ Body restaurantDTO }{Body: dto}, nil
+	})
+
+	huma.Register(h, huma.Operation{
 		OperationID: "setOpeningHours",
 		Method:      http.MethodPut,
 		Path:        "/api/v1/restaurants/{restaurantId}/hours",

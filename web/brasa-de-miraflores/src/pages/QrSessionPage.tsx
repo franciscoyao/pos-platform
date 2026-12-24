@@ -182,10 +182,10 @@ export function QrSessionPage() {
       : '';
   const statusTone =
     session.status === 'closed' || session.status === 'merged'
-      ? 'bg-slate-100 text-muted'
+      ? 'bg-[#F8F0E3] text-muted'
       : session.status === 'bill_requested'
-        ? 'bg-amber-100 text-warning'
-        : 'bg-green-100 text-success';
+        ? 'bg-[#FDE8D2] text-warning'
+        : 'bg-[#EAF2E4] text-success';
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
@@ -202,7 +202,7 @@ export function QrSessionPage() {
             {t('qrTable')} {session.table_label}
             {session.zone_name ? ` · ${session.zone_name}` : ''}
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-navy sm:text-3xl">
+          <h1 className="mt-1 font-display text-3xl leading-tight text-navy sm:text-4xl">
             {session.restaurant_name}
           </h1>
         </div>
@@ -220,13 +220,13 @@ export function QrSessionPage() {
       </div>
 
       {placed ? (
-        <p className="mt-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-success">
+        <p className="mt-4 rounded-xl border border-[#C9DEBF] bg-[#F1F7EC] px-4 py-3 text-sm font-semibold text-success">
           {t('qrOrderSent')} · <span className="font-mono">{placed}</span>
         </p>
       ) : null}
 
       {session.status === 'bill_requested' ? (
-        <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-warning">
+        <p className="mt-4 rounded-xl border border-[#F3D3AD] bg-[#FFF4E8] px-4 py-3 text-sm font-medium text-warning">
           {t('qrBillRequested')}
         </p>
       ) : null}
@@ -240,14 +240,14 @@ export function QrSessionPage() {
       {refreshWarning ? (
         <p
           data-testid="qr-ws-warning"
-          className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-medium text-warning"
+          className="mt-4 rounded-xl border border-[#F3D3AD] bg-[#FFF4E8] px-4 py-2 text-xs font-medium text-warning"
         >
           {t('qrReconnecting')}
         </p>
       ) : null}
 
       <Card className="mt-5">
-        <h2 className="text-base font-bold text-navy">{t('qrSharedBill')}</h2>
+        <h2 className="font-display text-xl text-navy">{t('qrSharedBill')}</h2>
         {session.bill ? (
           <>
             <dl className="mt-3 space-y-2 text-sm">
@@ -309,7 +309,7 @@ export function QrSessionPage() {
             {reopenedLink ? (
               <Link
                 to={reopenedLink}
-                className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
+                className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-action px-4 text-sm font-semibold text-white no-underline hover:bg-action-dark"
               >
                 {t('qrOrderMore')}
               </Link>
@@ -317,7 +317,7 @@ export function QrSessionPage() {
           </div>
         ) : null}
         {actionError ? (
-          <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-danger">
+          <p role="alert" className="mt-3 rounded-lg bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-danger">
             {actionError}
           </p>
         ) : null}
@@ -327,7 +327,7 @@ export function QrSessionPage() {
       </Card>
 
       <section className="mt-5">
-        <h2 className="text-base font-bold text-navy">{t('qrYourOrder')}</h2>
+        <h2 className="font-display text-xl text-navy">{t('qrYourOrder')}</h2>
         {sortedOrders.length === 0 ? (
           <p className="mt-2 text-sm text-muted">{t('qrNoBillYet')}</p>
         ) : (
@@ -381,10 +381,10 @@ function OrderCard({
           data-testid={`qr-order-status-${order.reference}`}
           className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
             rejected
-              ? 'bg-red-100 text-danger'
+              ? 'bg-[#FEE2E2] text-danger'
               : order.status === 'ready' || order.status === 'collected'
-                ? 'bg-green-100 text-success'
-                : 'bg-blue-100 text-action'
+                ? 'bg-[#EAF2E4] text-success'
+                : 'bg-[#FDE8D2] text-action'
           }`}
         >
           {statusText[order.status] ?? order.status}

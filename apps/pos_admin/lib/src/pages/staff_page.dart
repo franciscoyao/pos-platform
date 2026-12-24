@@ -14,10 +14,11 @@ class StaffPage extends StatefulWidget {
   State<StaffPage> createState() => _StaffPageState();
 }
 
-class _StaffPageState extends State<StaffPage> {
+class _StaffPageState extends State<StaffPage> with AutoRefreshMixin<StaffPage> {
   List<Map<String, dynamic>> _staff = [];
   bool _loading = true;
   String? _error;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -25,18 +26,32 @@ class _StaffPageState extends State<StaffPage> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  Future<void> autoRefresh() => _load(silent: true);
+
+  Future<void> _load({bool silent = false}) async {
+    final seq = ++_loadSeq;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final data = await widget.session.api.getJson('/api/v1/staff');
-      if (mounted) setState(() => _staff = jsonMapList(data));
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _staff = jsonMapList(data);
+        _error = null;
+      });
     } on PosApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _error = e.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq && !silent) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -208,6 +223,27 @@ class _StaffPageState extends State<StaffPage> {
     }
   }
 
+  Future<void> _delete(Map<String, dynamic> member) async {
+    final name = jsonString(member, 'name');
+    final email = jsonString(member, 'email');
+    final ok = await confirmDialog(
+      context,
+      title: 'Eliminar membro da equipa',
+      message: 'Eliminar permanentemente $name ($email)? As sessões abertas desse membro terminam imediatamente.',
+      confirmLabel: 'Eliminar',
+      destructive: true,
+    );
+    if (!ok) return;
+    try {
+      await widget.session.api.deleteJson('/api/v1/staff/${member['id']}');
+      if (!mounted) return;
+      showSnack(context, 'Membro eliminado.');
+      await _load();
+    } on PosApiException catch (e) {
+      if (mounted) showSnack(context, e.message, error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
@@ -285,6 +321,12 @@ class _StaffPageState extends State<StaffPage> {
                     tooltip: active ? 'Desativar' : 'Ativar',
                     icon: Icon(active ? Icons.person_off_outlined : Icons.person_outline),
                     onPressed: () => _toggleActive(member, !active),
+                  ),
+                  IconButton(
+                    tooltip: 'Eliminar',
+                    color: PosColors.error,
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _delete(member),
                   ),
                 ],
               ),

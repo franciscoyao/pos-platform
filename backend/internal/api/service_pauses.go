@@ -226,4 +226,39 @@ func (s *server) registerServicePauses(h huma.API) {
 		}
 		return &struct{ Body servicePauseDTO }{Body: toServicePauseDTO(pause, time.Now())}, nil
 	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "deleteServicePause",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/restaurants/{restaurantId}/service-pauses/{pauseId}",
+		Summary:     "Permanently delete a temporary service pause",
+		Tags:        []string{"restaurants"},
+	}, func(ctx context.Context, input *struct {
+		RestaurantID string `path:"restaurantId"`
+		PauseID      string `path:"pauseId"`
+	}) (*struct{}, error) {
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		restID, err := parseUUID(input.RestaurantID, "restaurantId")
+		if err != nil {
+			return nil, err
+		}
+		pauseID, err := parseUUID(input.PauseID, "pauseId")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.authorizeRestaurant(ctx, user, restID, adminRole...); err != nil {
+			return nil, err
+		}
+		rows, err := s.q.DeleteServicePause(ctx, sqlc.DeleteServicePauseParams{ID: pauseID, RestaurantID: restID})
+		if err != nil {
+			return nil, mapDBError(err, "")
+		}
+		if rows == 0 {
+			return nil, errNotFound("service pause not found")
+		}
+		return &struct{}{}, nil
+	})
 }

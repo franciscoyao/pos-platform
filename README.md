@@ -33,6 +33,8 @@ Multi-restaurant point-of-sale platform: Go API + PostgreSQL 18 + Caddy + Docker
 
 - **Phase 16 (done):** central menu publishing/versioning and temporary service pauses. Migration 14 adds menu `status` (`draft`/`published`/`archived`), published metadata and immutable `menu_versions` snapshots. Admin **Menus** shows status/version, publishes, moves to draft or archive, lists versions and restores a version as a new published version; public menus and ordering only expose/accept published menus. Admin **Restaurantes** manages temporary service pauses (`all`, `dine_in`, `takeaway`, `reservation`) with expiry, reason and early end; public status, takeaway slots/orders, reservations and QR ordering enforce active pauses. The customer frontend was split into two independent apps, `web/brasa-de-miraflores` (served at `/brasa-de-miraflores/`) and `web/brasa-quente` (served at `/brasa-quente/`), each with its own branding/config/build; Caddy redirects `/` to Miraflores, and table QR codes use per-restaurant base URLs. All test files, test scripts and test-only dependencies were removed.
 
+- **Phase 17 (done):** direct current menus, restaurant context and single homepage per site. Migration 16 drops `menu_versions` and the menu status/published columns while preserving `restaurant_service_pauses`. The backend, public menus, photos and ordering now read current live menu rows directly, so edits appear immediately with no draft/publish step or version history. Admin **Menus** clearly shows the selected restaurant in the page banner and edit dialogs; customer sites use the single `/` homepage (legacy `/restaurants/:id` redirects there) and serve current photos without a published-source flag.
+
 **The schema ships without demo data** — no fictional restaurants, menus, staff, orders, bills or print jobs are seeded. The apps show honest empty states until real data is entered through Admin. The optional `./scripts/import-profiles.sh` command can add the two real restaurant profiles from the supplied details; it is opt-in, requires an organization (or `-owner-email`/`-owner-pin` on a fresh local database) and leaves existing restaurants untouched.
 
 ## What is in the repository
@@ -50,18 +52,19 @@ Multi-restaurant point-of-sale platform: Go API + PostgreSQL 18 + Caddy + Docker
 | Backend | Billing, payments, refunds, shifts, non-fiscal receipts | `backend/internal/api` |
 | Backend | Management sales reports (settled sales, VAT, payments, shifts) | `backend/internal/api/reports.go` |
 | Backend | Editable website content, opening periods, date overrides and preview | `backend/internal/api/website.go` |
-| Backend | Menu publishing, immutable versions/restore and temporary service pauses | `backend/internal/api/menu_versions.go`, `backend/internal/api/service_pauses.go` |
+| Backend | Current menus, modifiers and temporary service pauses | `backend/internal/api/menus.go`, `backend/internal/api/service_pauses.go` |
 | Backend | Optimized logo/cover/product image processing and cached media serving | `backend/internal/api/image_processing.go`, `backend/internal/api/binary.go` |
 | Backend | Non-destructive real restaurant profile importer | `backend/cmd/import-profiles`, `scripts/import-profiles.sh` |
 | Backend | Printing jobs + ESC/POS formatter | `backend/internal/api`, `backend/internal/printing` |
 | Backend | OpenAPI 3.1 generation (`openapi.yaml`, `openapi.json`) | `backend/cmd/openapi`, `openapi/` |
-| Infra | Docker Compose with API, PostgreSQL and Caddy | `docker-compose.yml`, `Caddyfile` |
+| Infra | Docker Compose with API, PostgreSQL and Caddy | `docker-compose.yml`, `deploy/` |
 | Flutter core | Generated Dart client from `openapi/openapi.json` | `apps/packages/pos_core/lib/src/generated` |
 | Flutter core | `PosApi`, `ApiConnectionMonitor`, `PosSocket`, Drift cache/drafts, `PrintWorker` | `apps/packages/pos_core/lib/src` |
 | Flutter core | Design system: white workspace, dark navy navigation, blue actions, shared widgets | `apps/packages/pos_core/lib/src/theme`, `lib/src/widgets` |
 | Flutter apps | Admin: setup/login, overview, restaurants/website content/media, opening periods/date overrides, preview/publish, menus/modifiers/photos, tables/QR, staff, printers, shifts, reports with CSV/XLSX export, settings | `apps/pos_admin` |
 | Flutter apps | Staff: login, Waiter (Sala), Cashier (Caixa), Kitchen (Cozinha), Bar, Kiosk (photos, PT/EN); pending website order acceptance/no-show/collection, KDS holds/timers, text-only staff ordering | `apps/pos_staff` |
-| Scripts | Database backup and verified restore into a separate target database | `scripts/backup-db.sh`, `scripts/restore-db.sh` |
+| Scripts | Database backup and verified restore into a separate target database; production deployment wrapper | `scripts/backup-db.sh`, `scripts/restore-db.sh`, `scripts/deploy-prod.sh` |
+| Deployment | Caddy config, production Compose overlay, production env template and server runbook | `deploy/` |
 | Customer websites | Two independent React + Vite + TypeScript + Tailwind apps for Brasa de Miraflores and Brasa Quente: restaurant homepage (hero, About, hours/status, contact), Dine-In/Takeaway menus, cart, checkout, tracking, reservations and QR table ordering/session page (PT/EN) | `web/brasa-de-miraflores`, `web/brasa-quente` |
 
 Still intentionally outside these phases: certified fiscal document issuance (see [docs/printing.md](docs/printing.md)), online card payments, and cloud deployment.
@@ -256,7 +259,7 @@ pos-platform/
 ├── web/brasa-de-miraflores/  # Independent React customer website (served at /brasa-de-miraflores/)
 ├── web/brasa-quente/         # Independent React customer website (served at /brasa-quente/)
 ├── openapi/                  # Generated openapi.yaml + openapi.json
-├── scripts/                  # setup, start, stop, reset-db, generate, generate-dart-client, build-customer, import-profiles, backup/restore
+├── scripts/                  # setup, start, stop, reset-db, generate, generate-dart-client, build-customer, import-profiles, backup/restore, deploy-prod
 ├── docs/
 │   ├── getting-started.md    # Step-by-step beginner guide
 │   ├── architecture.md       # How the pieces fit together
@@ -264,13 +267,17 @@ pos-platform/
 │   ├── customer-ordering.md  # Phase 9–11 customer website, takeaway, QR ordering, reservations, deployment and verification
 │   ├── reports.md            # Phase 12 management reports, filters, definitions, exports and verification
 │   ├── website-content.md    # Phase 13 editable website content, media, profiles and verification
-│   ├── operations.md         # Phase 14/16 schedules, menu versions, pauses, kiosk, KDS holds, dashboard, backups and verification
+│   ├── operations.md         # Phase 14/16/17 schedules, current menus, pauses, kiosk, KDS holds, dashboard, backups and verification
 │   ├── versions.md           # Pinned versions
 │   └── design.md             # Palette, typography, spacing, components
-├── docker-compose.yml
-├── Caddyfile
+├── deploy/
+│   ├── Caddyfile                  # HTTPS reverse proxy and static site routing
+│   ├── docker-compose.prod.yml    # Production overlay: private DB/API, JSON logs
+│   ├── env.production.example     # Production environment template
+│   └── README.md                  # Server deployment, update and backup runbook
+├── docker-compose.yml        # Shared/local Compose stack
 ├── Makefile
-└── .env.example
+└── .env.example              # Local development environment template
 ```
 
 ## Environments
@@ -281,7 +288,7 @@ pos-platform/
 | Testing / initial server | Linux x86-64 | Docker Engine + Compose plugin; set a real `POSTGRES_PASSWORD`; Flutter Admin on Linux desktop (`flutter build linux` runs on Linux only) |
 | Future deployment | Oracle Cloud ARM64 | Same stack; `linux/arm64` images are published for every dependency |
 
-To run on a Linux server, install Node.js 20+ and Docker Engine + Compose plugin, copy the repository, create `.env` with a strong `POSTGRES_PASSWORD`, set `SITE_ADDRESS` to your domain (Caddy obtains HTTPS certificates automatically), set the per-restaurant customer base URLs if needed, run `./scripts/build-customer.sh`, then `docker compose up -d --build --wait`. Nothing has been deployed to any cloud and no paid services are required.
+To run on a Linux server, follow [deploy/README.md](deploy/README.md). In short: install Node.js 20+ and Docker Engine + Compose plugin (v2.24+), copy the repository, create `.env` from `deploy/env.production.example` with a strong `POSTGRES_PASSWORD`, set `SITE_ADDRESS` to your domain and the per-restaurant customer base URLs, then run `./scripts/deploy-prod.sh` (or `make prod-up`). The production overlay removes published DB/API ports and Caddy obtains HTTPS certificates automatically. Nothing has been deployed to any cloud and no paid services are required.
 
 ## Versions
 

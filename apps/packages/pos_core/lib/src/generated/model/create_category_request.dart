@@ -15,30 +15,46 @@ class CreateCategoryRequest {
   CreateCategoryRequest({
     required this.nameEn,
     required this.namePt,
+    this.parentId,
   });
 
   String nameEn;
 
   String namePt;
 
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  String? parentId;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is CreateCategoryRequest &&
     other.nameEn == nameEn &&
-    other.namePt == namePt;
+    other.namePt == namePt &&
+    other.parentId == parentId;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
     (nameEn.hashCode) +
-    (namePt.hashCode);
+    (namePt.hashCode) +
+    (parentId == null ? 0 : parentId!.hashCode);
 
   @override
-  String toString() => 'CreateCategoryRequest[nameEn=$nameEn, namePt=$namePt]';
+  String toString() => 'CreateCategoryRequest[nameEn=$nameEn, namePt=$namePt, parentId=$parentId]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'name_en'] = this.nameEn;
       json[r'name_pt'] = this.namePt;
+    if (this.parentId != null) {
+      json[r'parent_id'] = this.parentId;
+    } else {
+      json[r'parent_id'] = null;
+    }
     return json;
   }
 
@@ -63,6 +79,7 @@ class CreateCategoryRequest {
       return CreateCategoryRequest(
         nameEn: mapValueOfType<String>(json, r'name_en')!,
         namePt: mapValueOfType<String>(json, r'name_pt')!,
+        parentId: mapValueOfType<String>(json, r'parent_id'),
       );
     }
     return null;

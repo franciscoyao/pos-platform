@@ -173,9 +173,14 @@ export function mediaUrl(path: string): string {
   return `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}`;
 }
 
-export function productPhotoUrl(productId: string, size: 'thumb' | 'full' = 'thumb'): string {
-  const params = new URLSearchParams({ source: 'published' });
+export function productPhotoUrl(
+  productId: string,
+  size: 'thumb' | 'full' = 'thumb',
+  version?: string | null,
+): string {
+  const params = new URLSearchParams();
   if (size === 'thumb') params.set('size', 'thumb');
+  if (version) params.set('v', version);
   return `${API_BASE}/api/v1/products/${encodeURIComponent(productId)}/photo?${params.toString()}`;
 }
 

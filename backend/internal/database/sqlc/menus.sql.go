@@ -17,7 +17,7 @@ const archiveCategory = `-- name: ArchiveCategory :one
 UPDATE menu_categories
 SET archived_at = now(), updated_at = now()
 WHERE id = $1 AND archived_at IS NULL
-RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at
+RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at, parent_id
 `
 
 func (q *Queries) ArchiveCategory(ctx context.Context, id uuid.UUID) (MenuCategory, error) {
@@ -32,6 +32,7 @@ func (q *Queries) ArchiveCategory(ctx context.Context, id uuid.UUID) (MenuCatego
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
 	)
 	return i, err
 }
@@ -104,19 +105,25 @@ func (q *Queries) ArchiveProduct(ctx context.Context, id uuid.UUID) (Product, er
 }
 
 const createCategory = `-- name: CreateCategory :one
-INSERT INTO menu_categories (menu_id, name_pt, name_en, sort_order)
-VALUES ($1, $2, $3, COALESCE((SELECT MAX(sort_order) + 1 FROM menu_categories WHERE menu_id = $1 AND archived_at IS NULL), 0))
-RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at
+INSERT INTO menu_categories (menu_id, parent_id, name_pt, name_en, sort_order)
+VALUES ($1, $2, $3, $4, COALESCE((SELECT MAX(sort_order) + 1 FROM menu_categories WHERE menu_id = $1 AND archived_at IS NULL), 0))
+RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at, parent_id
 `
 
 type CreateCategoryParams struct {
-	MenuID uuid.UUID `json:"menu_id"`
-	NamePt string    `json:"name_pt"`
-	NameEn string    `json:"name_en"`
+	MenuID   uuid.UUID   `json:"menu_id"`
+	ParentID pgtype.UUID `json:"parent_id"`
+	NamePt   string      `json:"name_pt"`
+	NameEn   string      `json:"name_en"`
 }
 
 func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) (MenuCategory, error) {
-	row := q.db.QueryRow(ctx, createCategory, arg.MenuID, arg.NamePt, arg.NameEn)
+	row := q.db.QueryRow(ctx, createCategory,
+		arg.MenuID,
+		arg.ParentID,
+		arg.NamePt,
+		arg.NameEn,
+	)
 	var i MenuCategory
 	err := row.Scan(
 		&i.ID,
@@ -127,6 +134,7 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
 	)
 	return i, err
 }
@@ -285,12 +293,48 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (P
 	return i, err
 }
 
+const deleteCategory = `-- name: DeleteCategory :exec
+DELETE FROM menu_categories WHERE id = $1
+`
+
+func (q *Queries) DeleteCategory(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteCategory, id)
+	return err
+}
+
+const deleteMenu = `-- name: DeleteMenu :exec
+DELETE FROM menus WHERE id = $1
+`
+
+func (q *Queries) DeleteMenu(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMenu, id)
+	return err
+}
+
+const deleteModifierGroup = `-- name: DeleteModifierGroup :exec
+DELETE FROM modifier_groups WHERE id = $1
+`
+
+func (q *Queries) DeleteModifierGroup(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteModifierGroup, id)
+	return err
+}
+
 const deleteModifierOptionsForGroup = `-- name: DeleteModifierOptionsForGroup :exec
 DELETE FROM modifier_options WHERE group_id = $1
 `
 
 func (q *Queries) DeleteModifierOptionsForGroup(ctx context.Context, groupID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteModifierOptionsForGroup, groupID)
+	return err
+}
+
+const deleteProduct = `-- name: DeleteProduct :exec
+DELETE FROM products WHERE id = $1
+`
+
+func (q *Queries) DeleteProduct(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteProduct, id)
 	return err
 }
 
@@ -316,7 +360,7 @@ func (q *Queries) DeleteProductPhoto(ctx context.Context, id uuid.UUID) error {
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at FROM menu_categories WHERE id = $1
+SELECT id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at, parent_id FROM menu_categories WHERE id = $1
 `
 
 func (q *Queries) GetCategory(ctx context.Context, id uuid.UUID) (MenuCategory, error) {
@@ -331,12 +375,13 @@ func (q *Queries) GetCategory(ctx context.Context, id uuid.UUID) (MenuCategory, 
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
 	)
 	return i, err
 }
 
 const getMenu = `-- name: GetMenu :one
-SELECT id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version FROM menus WHERE id = $1
+SELECT id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days FROM menus WHERE id = $1
 `
 
 func (q *Queries) GetMenu(ctx context.Context, id uuid.UUID) (Menu, error) {
@@ -353,15 +398,12 @@ func (q *Queries) GetMenu(ctx context.Context, id uuid.UUID) (Menu, error) {
 		&i.AvailableFrom,
 		&i.AvailableUntil,
 		&i.AvailableDays,
-		&i.Status,
-		&i.PublishedAt,
-		&i.PublishedVersion,
 	)
 	return i, err
 }
 
 const getMenuByRestaurantType = `-- name: GetMenuByRestaurantType :one
-SELECT id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version FROM menus WHERE restaurant_id = $1 AND type = $2
+SELECT id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days FROM menus WHERE restaurant_id = $1 AND type = $2
 `
 
 type GetMenuByRestaurantTypeParams struct {
@@ -383,59 +425,6 @@ func (q *Queries) GetMenuByRestaurantType(ctx context.Context, arg GetMenuByRest
 		&i.AvailableFrom,
 		&i.AvailableUntil,
 		&i.AvailableDays,
-		&i.Status,
-		&i.PublishedAt,
-		&i.PublishedVersion,
-	)
-	return i, err
-}
-
-const getMenuForUpdate = `-- name: GetMenuForUpdate :one
-SELECT id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version FROM menus WHERE id = $1 FOR UPDATE
-`
-
-func (q *Queries) GetMenuForUpdate(ctx context.Context, id uuid.UUID) (Menu, error) {
-	row := q.db.QueryRow(ctx, getMenuForUpdate, id)
-	var i Menu
-	err := row.Scan(
-		&i.ID,
-		&i.RestaurantID,
-		&i.Type,
-		&i.Name,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Active,
-		&i.AvailableFrom,
-		&i.AvailableUntil,
-		&i.AvailableDays,
-		&i.Status,
-		&i.PublishedAt,
-		&i.PublishedVersion,
-	)
-	return i, err
-}
-
-const getMenuVersion = `-- name: GetMenuVersion :one
-SELECT id, menu_id, version, note, snapshot, created_by, created_at FROM menu_versions
-WHERE menu_id = $1 AND version = $2
-`
-
-type GetMenuVersionParams struct {
-	MenuID  uuid.UUID `json:"menu_id"`
-	Version int32     `json:"version"`
-}
-
-func (q *Queries) GetMenuVersion(ctx context.Context, arg GetMenuVersionParams) (MenuVersion, error) {
-	row := q.db.QueryRow(ctx, getMenuVersion, arg.MenuID, arg.Version)
-	var i MenuVersion
-	err := row.Scan(
-		&i.ID,
-		&i.MenuID,
-		&i.Version,
-		&i.Note,
-		&i.Snapshot,
-		&i.CreatedBy,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -611,180 +600,39 @@ func (q *Queries) GetProductPhoto(ctx context.Context, productID uuid.UUID) (Get
 	return i, err
 }
 
-const insertMenuVersion = `-- name: InsertMenuVersion :one
-INSERT INTO menu_versions (menu_id, version, note, snapshot, created_by)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, menu_id, version, note, snapshot, created_by, created_at
-`
-
-type InsertMenuVersionParams struct {
-	MenuID    uuid.UUID   `json:"menu_id"`
-	Version   int32       `json:"version"`
-	Note      string      `json:"note"`
-	Snapshot  []byte      `json:"snapshot"`
-	CreatedBy pgtype.UUID `json:"created_by"`
-}
-
-func (q *Queries) InsertMenuVersion(ctx context.Context, arg InsertMenuVersionParams) (MenuVersion, error) {
-	row := q.db.QueryRow(ctx, insertMenuVersion,
-		arg.MenuID,
-		arg.Version,
-		arg.Note,
-		arg.Snapshot,
-		arg.CreatedBy,
-	)
-	var i MenuVersion
-	err := row.Scan(
-		&i.ID,
-		&i.MenuID,
-		&i.Version,
-		&i.Note,
-		&i.Snapshot,
-		&i.CreatedBy,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const insertProductModifierGroup = `-- name: InsertProductModifierGroup :exec
-INSERT INTO product_modifier_groups (product_id, group_id, sort_order)
-VALUES ($1, $2, $3)
-ON CONFLICT (product_id, group_id) DO UPDATE SET sort_order = EXCLUDED.sort_order
+INSERT INTO product_modifier_groups (product_id, group_id, sort_order, required, min_selections, max_selections)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (product_id, group_id) DO UPDATE
+SET sort_order = EXCLUDED.sort_order,
+    required = EXCLUDED.required,
+    min_selections = EXCLUDED.min_selections,
+    max_selections = EXCLUDED.max_selections
 `
 
 type InsertProductModifierGroupParams struct {
-	ProductID uuid.UUID `json:"product_id"`
-	GroupID   uuid.UUID `json:"group_id"`
-	SortOrder int32     `json:"sort_order"`
+	ProductID     uuid.UUID `json:"product_id"`
+	GroupID       uuid.UUID `json:"group_id"`
+	SortOrder     int32     `json:"sort_order"`
+	Required      bool      `json:"required"`
+	MinSelections int32     `json:"min_selections"`
+	MaxSelections int32     `json:"max_selections"`
 }
 
 func (q *Queries) InsertProductModifierGroup(ctx context.Context, arg InsertProductModifierGroupParams) error {
-	_, err := q.db.Exec(ctx, insertProductModifierGroup, arg.ProductID, arg.GroupID, arg.SortOrder)
+	_, err := q.db.Exec(ctx, insertProductModifierGroup,
+		arg.ProductID,
+		arg.GroupID,
+		arg.SortOrder,
+		arg.Required,
+		arg.MinSelections,
+		arg.MaxSelections,
+	)
 	return err
 }
 
-const listAllCategoriesByMenu = `-- name: ListAllCategoriesByMenu :many
-SELECT id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at FROM menu_categories
-WHERE menu_id = $1
-ORDER BY sort_order, name_pt, id
-`
-
-func (q *Queries) ListAllCategoriesByMenu(ctx context.Context, menuID uuid.UUID) ([]MenuCategory, error) {
-	rows, err := q.db.Query(ctx, listAllCategoriesByMenu, menuID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []MenuCategory{}
-	for rows.Next() {
-		var i MenuCategory
-		if err := rows.Scan(
-			&i.ID,
-			&i.MenuID,
-			&i.NamePt,
-			&i.NameEn,
-			&i.SortOrder,
-			&i.ArchivedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAllProductsByMenu = `-- name: ListAllProductsByMenu :many
-SELECT p.id, p.menu_id, p.category_id, p.name_pt, p.name_en, p.description_pt, p.description_en, p.price_cents, p.vat_rate_bps, p.allergens, p.dietary, p.station, p.in_stock, p.enabled, p.sort_order, p.archived_at, p.created_at, p.updated_at, p.available_from, p.available_until, p.available_days, p.available_start_time, p.available_end_time, p.daily_special, p.shared_key, p.prep_minutes, EXISTS (SELECT 1 FROM product_photos ph WHERE ph.product_id = p.id) AS has_photo
-FROM products p
-WHERE p.menu_id = $1
-ORDER BY p.sort_order, p.name_pt, p.id
-`
-
-type ListAllProductsByMenuRow struct {
-	ID                 uuid.UUID          `json:"id"`
-	MenuID             uuid.UUID          `json:"menu_id"`
-	CategoryID         pgtype.UUID        `json:"category_id"`
-	NamePt             string             `json:"name_pt"`
-	NameEn             string             `json:"name_en"`
-	DescriptionPt      string             `json:"description_pt"`
-	DescriptionEn      string             `json:"description_en"`
-	PriceCents         int64              `json:"price_cents"`
-	VatRateBps         int32              `json:"vat_rate_bps"`
-	Allergens          []string           `json:"allergens"`
-	Dietary            []string           `json:"dietary"`
-	Station            string             `json:"station"`
-	InStock            bool               `json:"in_stock"`
-	Enabled            bool               `json:"enabled"`
-	SortOrder          int32              `json:"sort_order"`
-	ArchivedAt         pgtype.Timestamptz `json:"archived_at"`
-	CreatedAt          time.Time          `json:"created_at"`
-	UpdatedAt          time.Time          `json:"updated_at"`
-	AvailableFrom      pgtype.Date        `json:"available_from"`
-	AvailableUntil     pgtype.Date        `json:"available_until"`
-	AvailableDays      []int16            `json:"available_days"`
-	AvailableStartTime pgtype.Time        `json:"available_start_time"`
-	AvailableEndTime   pgtype.Time        `json:"available_end_time"`
-	DailySpecial       bool               `json:"daily_special"`
-	SharedKey          pgtype.UUID        `json:"shared_key"`
-	PrepMinutes        int32              `json:"prep_minutes"`
-	HasPhoto           bool               `json:"has_photo"`
-}
-
-func (q *Queries) ListAllProductsByMenu(ctx context.Context, menuID uuid.UUID) ([]ListAllProductsByMenuRow, error) {
-	rows, err := q.db.Query(ctx, listAllProductsByMenu, menuID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListAllProductsByMenuRow{}
-	for rows.Next() {
-		var i ListAllProductsByMenuRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.MenuID,
-			&i.CategoryID,
-			&i.NamePt,
-			&i.NameEn,
-			&i.DescriptionPt,
-			&i.DescriptionEn,
-			&i.PriceCents,
-			&i.VatRateBps,
-			&i.Allergens,
-			&i.Dietary,
-			&i.Station,
-			&i.InStock,
-			&i.Enabled,
-			&i.SortOrder,
-			&i.ArchivedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.AvailableFrom,
-			&i.AvailableUntil,
-			&i.AvailableDays,
-			&i.AvailableStartTime,
-			&i.AvailableEndTime,
-			&i.DailySpecial,
-			&i.SharedKey,
-			&i.PrepMinutes,
-			&i.HasPhoto,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listCategoriesByMenu = `-- name: ListCategoriesByMenu :many
-SELECT id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at FROM menu_categories
+SELECT id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at, parent_id FROM menu_categories
 WHERE menu_id = $1 AND archived_at IS NULL
 ORDER BY sort_order, name_pt, id
 `
@@ -807,83 +655,7 @@ func (q *Queries) ListCategoriesByMenu(ctx context.Context, menuID uuid.UUID) ([
 			&i.ArchivedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMenuIDsMissingPublishedSnapshot = `-- name: ListMenuIDsMissingPublishedSnapshot :many
-SELECT m.id
-FROM menus m
-WHERE m.status = 'published'
-  AND (
-    m.published_version <= 0
-    OR NOT EXISTS (
-      SELECT 1 FROM menu_versions mv
-      WHERE mv.menu_id = m.id AND mv.version = m.published_version
-    )
-  )
-ORDER BY m.id
-`
-
-func (q *Queries) ListMenuIDsMissingPublishedSnapshot(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listMenuIDsMissingPublishedSnapshot)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMenuVersions = `-- name: ListMenuVersions :many
-SELECT id, menu_id, version, note, created_at, created_by
-FROM menu_versions
-WHERE menu_id = $1
-ORDER BY version DESC
-`
-
-type ListMenuVersionsRow struct {
-	ID        uuid.UUID   `json:"id"`
-	MenuID    uuid.UUID   `json:"menu_id"`
-	Version   int32       `json:"version"`
-	Note      string      `json:"note"`
-	CreatedAt time.Time   `json:"created_at"`
-	CreatedBy pgtype.UUID `json:"created_by"`
-}
-
-func (q *Queries) ListMenuVersions(ctx context.Context, menuID uuid.UUID) ([]ListMenuVersionsRow, error) {
-	rows, err := q.db.Query(ctx, listMenuVersions, menuID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListMenuVersionsRow{}
-	for rows.Next() {
-		var i ListMenuVersionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.MenuID,
-			&i.Version,
-			&i.Note,
-			&i.CreatedAt,
-			&i.CreatedBy,
+			&i.ParentID,
 		); err != nil {
 			return nil, err
 		}
@@ -896,7 +668,7 @@ func (q *Queries) ListMenuVersions(ctx context.Context, menuID uuid.UUID) ([]Lis
 }
 
 const listMenusByRestaurant = `-- name: ListMenusByRestaurant :many
-SELECT id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version FROM menus
+SELECT id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days FROM menus
 WHERE restaurant_id = $1
 ORDER BY type
 `
@@ -921,9 +693,6 @@ func (q *Queries) ListMenusByRestaurant(ctx context.Context, restaurantID uuid.U
 			&i.AvailableFrom,
 			&i.AvailableUntil,
 			&i.AvailableDays,
-			&i.Status,
-			&i.PublishedAt,
-			&i.PublishedVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -974,22 +743,38 @@ func (q *Queries) ListModifierGroupsByRestaurant(ctx context.Context, restaurant
 }
 
 const listModifierGroupsForProduct = `-- name: ListModifierGroupsForProduct :many
-SELECT g.id, g.restaurant_id, g.name_pt, g.name_en, g.required, g.min_selections, g.max_selections, g.sort_order, g.archived_at, g.created_at, g.updated_at
+SELECT g.id, g.restaurant_id, g.name_pt, g.name_en,
+       pg.required, pg.min_selections, pg.max_selections, pg.sort_order,
+       g.archived_at, g.created_at, g.updated_at
 FROM product_modifier_groups pg
 JOIN modifier_groups g ON g.id = pg.group_id
 WHERE pg.product_id = $1 AND g.archived_at IS NULL
 ORDER BY pg.sort_order, g.sort_order, g.name_pt
 `
 
-func (q *Queries) ListModifierGroupsForProduct(ctx context.Context, productID uuid.UUID) ([]ModifierGroup, error) {
+type ListModifierGroupsForProductRow struct {
+	ID            uuid.UUID          `json:"id"`
+	RestaurantID  uuid.UUID          `json:"restaurant_id"`
+	NamePt        string             `json:"name_pt"`
+	NameEn        string             `json:"name_en"`
+	Required      bool               `json:"required"`
+	MinSelections int32              `json:"min_selections"`
+	MaxSelections int32              `json:"max_selections"`
+	SortOrder     int32              `json:"sort_order"`
+	ArchivedAt    pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt     time.Time          `json:"created_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+}
+
+func (q *Queries) ListModifierGroupsForProduct(ctx context.Context, productID uuid.UUID) ([]ListModifierGroupsForProductRow, error) {
 	rows, err := q.db.Query(ctx, listModifierGroupsForProduct, productID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ModifierGroup{}
+	items := []ListModifierGroupsForProductRow{}
 	for rows.Next() {
-		var i ModifierGroup
+		var i ListModifierGroupsForProductRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.RestaurantID,
@@ -1195,6 +980,35 @@ func (q *Queries) ListProductsByMenu(ctx context.Context, menuID uuid.UUID) ([]L
 	return items, nil
 }
 
+const setCategoryParent = `-- name: SetCategoryParent :one
+UPDATE menu_categories
+SET parent_id = $2, updated_at = now()
+WHERE id = $1
+RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at, parent_id
+`
+
+type SetCategoryParentParams struct {
+	ID       uuid.UUID   `json:"id"`
+	ParentID pgtype.UUID `json:"parent_id"`
+}
+
+func (q *Queries) SetCategoryParent(ctx context.Context, arg SetCategoryParentParams) (MenuCategory, error) {
+	row := q.db.QueryRow(ctx, setCategoryParent, arg.ID, arg.ParentID)
+	var i MenuCategory
+	err := row.Scan(
+		&i.ID,
+		&i.MenuID,
+		&i.NamePt,
+		&i.NameEn,
+		&i.SortOrder,
+		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ParentID,
+	)
+	return i, err
+}
+
 const setCategorySortOrder = `-- name: SetCategorySortOrder :exec
 UPDATE menu_categories SET sort_order = $2, updated_at = now() WHERE id = $1
 `
@@ -1217,7 +1031,7 @@ SET active = $2,
     available_days = $5,
     updated_at = now()
 WHERE id = $1
-RETURNING id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version
+RETURNING id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days
 `
 
 type SetMenuScheduleParams struct {
@@ -1248,46 +1062,6 @@ func (q *Queries) SetMenuSchedule(ctx context.Context, arg SetMenuScheduleParams
 		&i.AvailableFrom,
 		&i.AvailableUntil,
 		&i.AvailableDays,
-		&i.Status,
-		&i.PublishedAt,
-		&i.PublishedVersion,
-	)
-	return i, err
-}
-
-const setMenuStatus = `-- name: SetMenuStatus :one
-UPDATE menus
-SET status = $2,
-    published_at = CASE WHEN $2 = 'published' THEN now() ELSE published_at END,
-    published_version = CASE WHEN $2 = 'published' THEN $3 ELSE published_version END,
-    updated_at = now()
-WHERE id = $1
-RETURNING id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version
-`
-
-type SetMenuStatusParams struct {
-	ID               uuid.UUID `json:"id"`
-	Status           string    `json:"status"`
-	PublishedVersion int32     `json:"published_version"`
-}
-
-func (q *Queries) SetMenuStatus(ctx context.Context, arg SetMenuStatusParams) (Menu, error) {
-	row := q.db.QueryRow(ctx, setMenuStatus, arg.ID, arg.Status, arg.PublishedVersion)
-	var i Menu
-	err := row.Scan(
-		&i.ID,
-		&i.RestaurantID,
-		&i.Type,
-		&i.Name,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Active,
-		&i.AvailableFrom,
-		&i.AvailableUntil,
-		&i.AvailableDays,
-		&i.Status,
-		&i.PublishedAt,
-		&i.PublishedVersion,
 	)
 	return i, err
 }
@@ -1492,7 +1266,7 @@ const updateCategory = `-- name: UpdateCategory :one
 UPDATE menu_categories
 SET name_pt = $2, name_en = $3, updated_at = now()
 WHERE id = $1
-RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at
+RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at, parent_id
 `
 
 type UpdateCategoryParams struct {
@@ -1513,6 +1287,7 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
 	)
 	return i, err
 }
@@ -1520,7 +1295,7 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 const updateMenu = `-- name: UpdateMenu :one
 UPDATE menus SET name = $2, updated_at = now()
 WHERE id = $1
-RETURNING id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version
+RETURNING id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days
 `
 
 type UpdateMenuParams struct {
@@ -1542,9 +1317,6 @@ func (q *Queries) UpdateMenu(ctx context.Context, arg UpdateMenuParams) (Menu, e
 		&i.AvailableFrom,
 		&i.AvailableUntil,
 		&i.AvailableDays,
-		&i.Status,
-		&i.PublishedAt,
-		&i.PublishedVersion,
 	)
 	return i, err
 }
@@ -1747,7 +1519,7 @@ INSERT INTO menus (restaurant_id, type, name)
 VALUES ($1, $2, $3)
 ON CONFLICT (restaurant_id, type) DO UPDATE
 SET name = EXCLUDED.name, updated_at = now()
-RETURNING id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days, status, published_at, published_version
+RETURNING id, restaurant_id, type, name, created_at, updated_at, active, available_from, available_until, available_days
 `
 
 type UpsertMenuParams struct {
@@ -1770,288 +1542,6 @@ func (q *Queries) UpsertMenu(ctx context.Context, arg UpsertMenuParams) (Menu, e
 		&i.AvailableFrom,
 		&i.AvailableUntil,
 		&i.AvailableDays,
-		&i.Status,
-		&i.PublishedAt,
-		&i.PublishedVersion,
-	)
-	return i, err
-}
-
-const upsertMenuCategorySnapshot = `-- name: UpsertMenuCategorySnapshot :one
-INSERT INTO menu_categories (id, menu_id, name_pt, name_en, sort_order, archived_at)
-VALUES ($1, $2, $3, $4, $5, NULL)
-ON CONFLICT (id) DO UPDATE
-SET menu_id = EXCLUDED.menu_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    sort_order = EXCLUDED.sort_order,
-    archived_at = NULL,
-    updated_at = now()
-RETURNING id, menu_id, name_pt, name_en, sort_order, archived_at, created_at, updated_at
-`
-
-type UpsertMenuCategorySnapshotParams struct {
-	ID        uuid.UUID `json:"id"`
-	MenuID    uuid.UUID `json:"menu_id"`
-	NamePt    string    `json:"name_pt"`
-	NameEn    string    `json:"name_en"`
-	SortOrder int32     `json:"sort_order"`
-}
-
-func (q *Queries) UpsertMenuCategorySnapshot(ctx context.Context, arg UpsertMenuCategorySnapshotParams) (MenuCategory, error) {
-	row := q.db.QueryRow(ctx, upsertMenuCategorySnapshot,
-		arg.ID,
-		arg.MenuID,
-		arg.NamePt,
-		arg.NameEn,
-		arg.SortOrder,
-	)
-	var i MenuCategory
-	err := row.Scan(
-		&i.ID,
-		&i.MenuID,
-		&i.NamePt,
-		&i.NameEn,
-		&i.SortOrder,
-		&i.ArchivedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const upsertMenuProductSnapshot = `-- name: UpsertMenuProductSnapshot :one
-INSERT INTO products (
-    id, menu_id, category_id, name_pt, name_en, description_pt, description_en,
-    price_cents, vat_rate_bps, allergens, dietary, station, in_stock, enabled,
-    sort_order, prep_minutes, available_from, available_until, available_days,
-    available_start_time, available_end_time, daily_special, shared_key, archived_at
-) VALUES (
-    $1, $2, $3, $4, $5,
-    $6, $7, $8, $9,
-    $10, $11, $12, $13, $14,
-    $15, $16, $17, $18,
-    $19, $20, $21,
-    $22, $23, NULL
-)
-ON CONFLICT (id) DO UPDATE
-SET menu_id = EXCLUDED.menu_id,
-    category_id = EXCLUDED.category_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    description_pt = EXCLUDED.description_pt,
-    description_en = EXCLUDED.description_en,
-    price_cents = EXCLUDED.price_cents,
-    vat_rate_bps = EXCLUDED.vat_rate_bps,
-    allergens = EXCLUDED.allergens,
-    dietary = EXCLUDED.dietary,
-    station = EXCLUDED.station,
-    in_stock = EXCLUDED.in_stock,
-    enabled = EXCLUDED.enabled,
-    sort_order = EXCLUDED.sort_order,
-    prep_minutes = EXCLUDED.prep_minutes,
-    available_from = EXCLUDED.available_from,
-    available_until = EXCLUDED.available_until,
-    available_days = EXCLUDED.available_days,
-    available_start_time = EXCLUDED.available_start_time,
-    available_end_time = EXCLUDED.available_end_time,
-    daily_special = EXCLUDED.daily_special,
-    shared_key = EXCLUDED.shared_key,
-    archived_at = NULL,
-    updated_at = now()
-RETURNING id, menu_id, category_id, name_pt, name_en, description_pt, description_en, price_cents, vat_rate_bps, allergens, dietary, station, in_stock, enabled, sort_order, archived_at, created_at, updated_at, available_from, available_until, available_days, available_start_time, available_end_time, daily_special, shared_key, prep_minutes
-`
-
-type UpsertMenuProductSnapshotParams struct {
-	ID                 uuid.UUID   `json:"id"`
-	MenuID             uuid.UUID   `json:"menu_id"`
-	CategoryID         pgtype.UUID `json:"category_id"`
-	NamePt             string      `json:"name_pt"`
-	NameEn             string      `json:"name_en"`
-	DescriptionPt      string      `json:"description_pt"`
-	DescriptionEn      string      `json:"description_en"`
-	PriceCents         int64       `json:"price_cents"`
-	VatRateBps         int32       `json:"vat_rate_bps"`
-	Allergens          []string    `json:"allergens"`
-	Dietary            []string    `json:"dietary"`
-	Station            string      `json:"station"`
-	InStock            bool        `json:"in_stock"`
-	Enabled            bool        `json:"enabled"`
-	SortOrder          int32       `json:"sort_order"`
-	PrepMinutes        int32       `json:"prep_minutes"`
-	AvailableFrom      pgtype.Date `json:"available_from"`
-	AvailableUntil     pgtype.Date `json:"available_until"`
-	AvailableDays      []int16     `json:"available_days"`
-	AvailableStartTime pgtype.Time `json:"available_start_time"`
-	AvailableEndTime   pgtype.Time `json:"available_end_time"`
-	DailySpecial       bool        `json:"daily_special"`
-	SharedKey          pgtype.UUID `json:"shared_key"`
-}
-
-func (q *Queries) UpsertMenuProductSnapshot(ctx context.Context, arg UpsertMenuProductSnapshotParams) (Product, error) {
-	row := q.db.QueryRow(ctx, upsertMenuProductSnapshot,
-		arg.ID,
-		arg.MenuID,
-		arg.CategoryID,
-		arg.NamePt,
-		arg.NameEn,
-		arg.DescriptionPt,
-		arg.DescriptionEn,
-		arg.PriceCents,
-		arg.VatRateBps,
-		arg.Allergens,
-		arg.Dietary,
-		arg.Station,
-		arg.InStock,
-		arg.Enabled,
-		arg.SortOrder,
-		arg.PrepMinutes,
-		arg.AvailableFrom,
-		arg.AvailableUntil,
-		arg.AvailableDays,
-		arg.AvailableStartTime,
-		arg.AvailableEndTime,
-		arg.DailySpecial,
-		arg.SharedKey,
-	)
-	var i Product
-	err := row.Scan(
-		&i.ID,
-		&i.MenuID,
-		&i.CategoryID,
-		&i.NamePt,
-		&i.NameEn,
-		&i.DescriptionPt,
-		&i.DescriptionEn,
-		&i.PriceCents,
-		&i.VatRateBps,
-		&i.Allergens,
-		&i.Dietary,
-		&i.Station,
-		&i.InStock,
-		&i.Enabled,
-		&i.SortOrder,
-		&i.ArchivedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.AvailableFrom,
-		&i.AvailableUntil,
-		&i.AvailableDays,
-		&i.AvailableStartTime,
-		&i.AvailableEndTime,
-		&i.DailySpecial,
-		&i.SharedKey,
-		&i.PrepMinutes,
-	)
-	return i, err
-}
-
-const upsertModifierGroupSnapshot = `-- name: UpsertModifierGroupSnapshot :one
-INSERT INTO modifier_groups (
-    id, restaurant_id, name_pt, name_en, required, min_selections,
-    max_selections, sort_order, archived_at
-) VALUES (
-    $1, $2, $3, $4,
-    $5, $6, $7,
-    $8, NULL
-)
-ON CONFLICT (id) DO UPDATE
-SET restaurant_id = EXCLUDED.restaurant_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    required = EXCLUDED.required,
-    min_selections = EXCLUDED.min_selections,
-    max_selections = EXCLUDED.max_selections,
-    sort_order = EXCLUDED.sort_order,
-    archived_at = NULL,
-    updated_at = now()
-RETURNING id, restaurant_id, name_pt, name_en, required, min_selections, max_selections, sort_order, archived_at, created_at, updated_at
-`
-
-type UpsertModifierGroupSnapshotParams struct {
-	ID            uuid.UUID `json:"id"`
-	RestaurantID  uuid.UUID `json:"restaurant_id"`
-	NamePt        string    `json:"name_pt"`
-	NameEn        string    `json:"name_en"`
-	Required      bool      `json:"required"`
-	MinSelections int32     `json:"min_selections"`
-	MaxSelections int32     `json:"max_selections"`
-	SortOrder     int32     `json:"sort_order"`
-}
-
-func (q *Queries) UpsertModifierGroupSnapshot(ctx context.Context, arg UpsertModifierGroupSnapshotParams) (ModifierGroup, error) {
-	row := q.db.QueryRow(ctx, upsertModifierGroupSnapshot,
-		arg.ID,
-		arg.RestaurantID,
-		arg.NamePt,
-		arg.NameEn,
-		arg.Required,
-		arg.MinSelections,
-		arg.MaxSelections,
-		arg.SortOrder,
-	)
-	var i ModifierGroup
-	err := row.Scan(
-		&i.ID,
-		&i.RestaurantID,
-		&i.NamePt,
-		&i.NameEn,
-		&i.Required,
-		&i.MinSelections,
-		&i.MaxSelections,
-		&i.SortOrder,
-		&i.ArchivedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const upsertModifierOptionSnapshot = `-- name: UpsertModifierOptionSnapshot :one
-INSERT INTO modifier_options (
-    id, group_id, name_pt, name_en, price_adjustment_cents, sort_order, archived_at
-) VALUES (
-    $1, $2, $3, $4,
-    $5, $6, NULL
-)
-ON CONFLICT (id) DO UPDATE
-SET group_id = EXCLUDED.group_id,
-    name_pt = EXCLUDED.name_pt,
-    name_en = EXCLUDED.name_en,
-    price_adjustment_cents = EXCLUDED.price_adjustment_cents,
-    sort_order = EXCLUDED.sort_order,
-    archived_at = NULL
-RETURNING id, group_id, name_pt, name_en, price_adjustment_cents, sort_order, archived_at, created_at
-`
-
-type UpsertModifierOptionSnapshotParams struct {
-	ID                   uuid.UUID `json:"id"`
-	GroupID              uuid.UUID `json:"group_id"`
-	NamePt               string    `json:"name_pt"`
-	NameEn               string    `json:"name_en"`
-	PriceAdjustmentCents int64     `json:"price_adjustment_cents"`
-	SortOrder            int32     `json:"sort_order"`
-}
-
-func (q *Queries) UpsertModifierOptionSnapshot(ctx context.Context, arg UpsertModifierOptionSnapshotParams) (ModifierOption, error) {
-	row := q.db.QueryRow(ctx, upsertModifierOptionSnapshot,
-		arg.ID,
-		arg.GroupID,
-		arg.NamePt,
-		arg.NameEn,
-		arg.PriceAdjustmentCents,
-		arg.SortOrder,
-	)
-	var i ModifierOption
-	err := row.Scan(
-		&i.ID,
-		&i.GroupID,
-		&i.NamePt,
-		&i.NameEn,
-		&i.PriceAdjustmentCents,
-		&i.SortOrder,
-		&i.ArchivedAt,
-		&i.CreatedAt,
 	)
 	return i, err
 }

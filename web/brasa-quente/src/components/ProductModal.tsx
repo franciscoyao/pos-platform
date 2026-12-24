@@ -13,6 +13,9 @@ interface ProductModalProps {
   initialQuantity?: number;
   initialNotes?: string;
   confirmLabel?: string;
+  orderable?: boolean;
+  readOnlyLabel?: string;
+  readOnlyNote?: string;
   onClose: () => void;
   onConfirm: (item: CartItem) => void;
 }
@@ -35,6 +38,9 @@ export function ProductModal({
   initialQuantity = 1,
   initialNotes = '',
   confirmLabel,
+  orderable = true,
+  readOnlyLabel,
+  readOnlyNote,
   onClose,
   onConfirm,
 }: ProductModalProps) {
@@ -55,7 +61,8 @@ export function ProductModal({
   }, [onClose]);
 
   const groups = useMemo(
-    () => [...product.modifier_groups].sort((a, b) => a.sort_order - b.sort_order),
+    () =>
+      [...(product.modifier_groups ?? [])].sort((a, b) => a.sort_order - b.sort_order),
     [product.modifier_groups],
   );
 
@@ -118,7 +125,7 @@ export function ProductModal({
   }
 
   function confirm() {
-    if (!validate()) return;
+    if (!orderable || !validate()) return;
     const modifierIds = selectedModifiers.map((m) => m.option_id);
     const trimmedNotes = notes.trim().slice(0, 200);
     onConfirm({
@@ -138,7 +145,7 @@ export function ProductModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-navy/40 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#171513]/55 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={pick(product.name_pt, product.name_en)}
@@ -149,37 +156,49 @@ export function ProductModal({
         aria-label={t('close')}
         onClick={onClose}
       />
-      <div className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+      <div className="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[1.75rem] border border-[#E9DFD1] bg-[#FFFDF9] shadow-2xl sm:rounded-[1.75rem]">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E9DFD1] px-5 pb-4 pt-5">
           <div className="min-w-0">
-            <h2 className="text-lg font-bold text-navy">{pick(product.name_pt, product.name_en)}</h2>
-            <p className="text-sm text-muted">
+            <h2 className="font-display text-2xl leading-tight text-[#1B1714] sm:text-[1.7rem]">
+              {pick(product.name_pt, product.name_en)}
+            </h2>
+            <p className="mt-1 text-sm font-semibold text-[#8A5A20]">
               {formatMoney(product.price_cents, currency, lang)}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-2.5 py-1 text-sm font-semibold text-muted hover:bg-page"
+            className="shrink-0 rounded-full border border-[#E2D5C4] bg-white px-3.5 py-1.5 text-sm font-semibold text-[#6B5B4B] transition hover:bg-[#F8F0E3]"
           >
             {t('close')}
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 sm:px-5">
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+          {!orderable ? (
+            <p className="rounded-xl border border-[#E9DFD1] bg-[#F8F0E3] px-3.5 py-2.5 text-xs leading-relaxed text-[#8A5A20]">
+              {readOnlyNote ?? t('dineInOrderNote')}
+            </p>
+          ) : null}
+
           {product.has_photo ? (
-            <ProductPhoto product={product} size="full" className="aspect-[16/9] w-full rounded-xl" />
+            <ProductPhoto
+              product={product}
+              size="full"
+              className="aspect-[16/9] w-full rounded-2xl"
+            />
           ) : null}
 
           {pick(product.description_pt, product.description_en) ? (
-            <p className="text-sm leading-relaxed text-muted">
+            <p className="text-sm leading-relaxed text-[#5F4F3F]">
               {pick(product.description_pt, product.description_en)}
             </p>
           ) : null}
 
           {product.allergens?.length ? (
-            <p className="text-xs text-muted-light">
-              <span className="font-semibold text-muted">{t('allergens')}: </span>
+            <p className="text-xs leading-relaxed text-[#9A8875]">
+              <span className="font-semibold text-[#6B5B4B]">{t('allergens')}: </span>
               {product.allergens.join(', ')}
             </p>
           ) : null}
@@ -189,21 +208,24 @@ export function ProductModal({
             const min = group.min_selections;
             const single = group.max_selections === 1;
             return (
-              <fieldset key={group.id} className="rounded-xl border border-line p-3">
-                <legend className="px-1 text-sm font-semibold text-navy">
+              <fieldset
+                key={group.id}
+                className="rounded-2xl border border-[#E9DFD1] bg-white p-4"
+              >
+                <legend className="px-1.5 text-sm font-bold text-[#1B1714]">
                   {pick(group.name_pt, group.name_en)}
                   {group.required ? (
-                    <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-action">
+                    <span className="ml-2 rounded-full bg-[#F8F0E3] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#B45309]">
                       {t('required')}
                     </span>
                   ) : null}
                 </legend>
-                <p className="mb-2 text-xs text-muted-light">
+                <p className="mb-2.5 text-xs text-[#9A8875]">
                   {group.max_selections > 1
                     ? `${t('chooseUpTo')} ${group.max_selections}`
                     : min > 0
                       ? `${t('chooseAtLeast')} ${min}`
-                      : ''}
+                      : pick('Escolha uma opção', 'Choose an option')}
                 </p>
                 <div className="space-y-1.5">
                   {group.options.map((option) => {
@@ -216,8 +238,10 @@ export function ProductModal({
                     return (
                       <label
                         key={option.id}
-                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm ${
-                          checked ? 'bg-blue-50' : 'hover:bg-page'
+                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-sm transition ${
+                          checked
+                            ? 'border-[#E8B98B] bg-[#FFF4E8]'
+                            : 'border-[#F1E7DA] hover:bg-[#FAF4EA]'
                         } ${atMax ? 'cursor-not-allowed opacity-50' : ''}`}
                       >
                         <span className="flex items-center gap-2.5">
@@ -225,13 +249,17 @@ export function ProductModal({
                             type="checkbox"
                             checked={checked}
                             disabled={atMax}
-                            onChange={() => toggleOption(group.id, option.id, group.max_selections)}
-                            className="h-4 w-4 accent-[#2563EB]"
+                            onChange={() =>
+                              toggleOption(group.id, option.id, group.max_selections)
+                            }
+                            className="h-4 w-4 accent-[#C1121F]"
                           />
-                          <span className="text-navy">{pick(option.name_pt, option.name_en)}</span>
+                          <span className="text-[#1B1714]">
+                            {pick(option.name_pt, option.name_en)}
+                          </span>
                         </span>
                         {option.price_adjustment_cents !== 0 ? (
-                          <span className="shrink-0 text-xs font-medium text-muted">
+                          <span className="shrink-0 text-xs font-semibold text-[#8A5A20]">
                             +{formatMoney(option.price_adjustment_cents, currency, lang)}
                           </span>
                         ) : null}
@@ -244,7 +272,10 @@ export function ProductModal({
           })}
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-navy" htmlFor="item-notes">
+            <label
+              className="mb-1.5 block text-sm font-semibold text-[#1B1714]"
+              htmlFor="item-notes"
+            >
               {t('notes')}
             </label>
             <textarea
@@ -254,50 +285,64 @@ export function ProductModal({
               maxLength={200}
               rows={2}
               placeholder={t('notesPlaceholder')}
-              className="w-full rounded-xl border border-line px-3 py-2 text-sm text-navy placeholder:text-muted-light"
+              className="w-full rounded-xl border border-[#DCCDB9] bg-white px-3 py-2 text-sm text-[#1B1714] placeholder:text-[#9A8875]"
             />
           </div>
 
           {error ? (
-            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger" role="alert">
+            <p
+              className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}
         </div>
 
-        <div className="border-t border-line bg-white px-4 py-3 sm:px-5">
+        <div className="border-t border-[#E9DFD1] bg-[#FFFDF9] px-5 py-4">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-muted">{t('quantity')}</span>
-              <button
-                type="button"
-                aria-label="Decrease quantity"
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                className="h-9 w-9 rounded-lg border border-line text-lg font-semibold text-navy hover:bg-page"
-              >
-                −
-              </button>
-              <span data-testid="modal-quantity" className="w-6 text-center text-sm font-semibold">
-                {quantity}
+            {orderable ? (
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-[#6B5B4B]">{t('quantity')}</span>
+                <button
+                  type="button"
+                  aria-label="Decrease quantity"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  className="h-9 w-9 rounded-full border border-[#DCCDB9] text-lg font-semibold text-[#1B1714] transition hover:bg-[#F8F0E3]"
+                >
+                  −
+                </button>
+                <span
+                  data-testid="modal-quantity"
+                  className="w-6 text-center text-sm font-semibold text-[#1B1714]"
+                >
+                  {quantity}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Increase quantity"
+                  onClick={() => setQuantity((q) => Math.min(99, q + 1))}
+                  className="h-9 w-9 rounded-full border border-[#DCCDB9] text-lg font-semibold text-[#1B1714] transition hover:bg-[#F8F0E3]"
+                >
+                  +
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs font-medium text-[#8A5A20]">
+                {pick('Pré-visualização', 'Preview')}
               </span>
-              <button
-                type="button"
-                aria-label="Increase quantity"
-                onClick={() => setQuantity((q) => Math.min(99, q + 1))}
-                className="h-9 w-9 rounded-lg border border-line text-lg font-semibold text-navy hover:bg-page"
-              >
-                +
-              </button>
-            </div>
+            )}
             <button
               type="button"
               onClick={confirm}
-              disabled={!product.available}
-              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-action px-4 text-sm font-semibold text-white hover:bg-action-dark disabled:cursor-not-allowed disabled:bg-slate-300 sm:flex-none"
+              disabled={!product.available || !orderable}
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-[#C1121F] px-5 text-sm font-semibold text-white transition hover:bg-[#8F0E18] disabled:cursor-not-allowed disabled:bg-[#E5D9C9] disabled:text-[#9A8875] sm:flex-none"
             >
-              {product.available
-                ? `${confirmLabel ?? t('addToCart')} · ${formatMoney(unitCents * quantity, currency, lang)}`
-                : t('soldOut')}
+              {!product.available
+                ? t('soldOut')
+                : !orderable
+                  ? (readOnlyLabel ?? pick('Encomende na mesa', 'Order at table'))
+                  : `${confirmLabel ?? t('addToCart')} · ${formatMoney(unitCents * quantity, currency, lang)}`}
             </button>
           </div>
         </div>

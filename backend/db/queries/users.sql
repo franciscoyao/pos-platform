@@ -35,6 +35,10 @@ SET active = $2, updated_at = now()
 WHERE id = $1
 RETURNING *;
 
+-- name: DeleteStaffUser :exec
+DELETE FROM users
+WHERE id = $1 AND organization_id = $2 AND is_owner = FALSE;
+
 -- name: CountUsersByOrganization :one
 SELECT count(*)::bigint FROM users WHERE organization_id = $1;
 
