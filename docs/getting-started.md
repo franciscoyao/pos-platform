@@ -95,7 +95,7 @@ Other things to check:
 - http://localhost/api/docs - interactive OpenAPI documentation.
 - http://localhost/api/openapi.yaml - the OpenAPI 3.1 document.
 
-On first start the API applies all embedded migrations (organizations, restaurants, staff, menus, modifiers, tables, ordering, billing, printing and customer ordering settings). The operational tables are intentionally empty until you complete first-time setup in Admin and enter real data. You can confirm:
+On first start the API applies all embedded migrations (organizations, restaurants, staff including the `kiosk` role, menus/modifiers, tables, ordering, billing, printing and customer ordering settings). The operational tables are intentionally empty until you complete first-time setup in Admin and enter real data. You can confirm:
 
 ```sh
 docker compose exec db psql -U pos -d pos_platform \
@@ -159,11 +159,11 @@ go build ./...
 go vet ./...
 ```
 
-Automated test suites and test-only Docker helpers were intentionally removed from this repository.
+Automated test suites and test-only Docker helpers were intentionally removed from this repository, except the kiosk widget/printer tests kept in `apps/pos_staff/test` (`cd apps/pos_staff && flutter test`).
 
 ## 7. Changing the database schema
 
-1. Add a new migration file to `backend/db/migrations/`, e.g. `00003_create_menu_items.sql`. Always create both sections:
+1. Add a new migration file to `backend/db/migrations/`, e.g. `00021_add_example.sql` (the current schema includes migrations `00001`–`00020`). Always create both sections:
 
    ```sql
    -- +goose Up
@@ -218,7 +218,7 @@ goose -dir backend/db/migrations postgres "$DB_URL" up
 
 **Full reset** - `./scripts/reset-db.sh` deletes the containers and all volumes. The next `./scripts/start.sh` recreates an empty, migrated database.
 
-## 9. Customer websites (Phases 9 and 16)
+## 9. Customer websites (Phases 9, 16 and 17)
 
 There are two independent customer apps, both React 19 + Vite 6 + TypeScript + Tailwind CSS:
 
@@ -230,7 +230,7 @@ Each has its own package.json, Vite config, base path, branding and build output
 ```sh
 cd web/brasa-de-miraflores && npm ci && npm run build
 cd ../brasa-quente && npm ci && npm run build
-# or from the repo root: make customer-install, make customer-build
+# or from the repo root: make customers-install, make customer-build
 ```
 
 For frontend development with hot reload:
@@ -240,7 +240,7 @@ cd web/brasa-de-miraflores && npm run dev   # http://localhost:5173/brasa-de-mir
 cd web/brasa-quente && npm run dev          # http://localhost:5174/brasa-quente/
 ```
 
-Both dev servers proxy `/api` to `http://localhost:8080`. Each site is mobile-first with PT/EN language switching. The takeaway flow is: restaurant homepage → menu (search, categories, modifiers, allergens, sold-out, scheduled menus) → persistent cart → checkout with pickup date/time slot, name and phone → confirmation/tracking. Payment is always at the restaurant on collection; no card data or online payment is collected. Duplicate submission IDs are prevented in the browser and server. Temporary service pauses and unpublished (draft/archived) menus are reflected on the sites.
+Both dev servers proxy `/api` to `http://localhost:8080`. Each site uses a warm cream/tomato-red/amber editorial style with its restaurant logo, hero and gallery photos bundled as fixed assets (`src/assets`) and PT/EN language switching. The takeaway flow is: restaurant homepage → menu (search, categories, modifiers, allergens, sold-out, scheduled menus) → persistent cart → checkout with pickup date/time slot, name, phone and email → confirmation/tracking. Payment is always at the restaurant on collection; no card data or online payment is collected. Duplicate submission IDs are prevented in the browser and server. Menus are served from current live rows and inactive/out-of-schedule menus and temporary service pauses are reflected on the sites. The dedicated Staff **Quiosque** login offers the same takeaway ordering with optional email/NIF and local ticket printing (section 12a).
 
 Staff handling:
 
@@ -277,26 +277,26 @@ The report counts only settled bills (`paid`/`closed`): unpaid bills and their p
 
 **Exportar CSV** saves `relatorio-vendas_<from>_<to>.csv` (UTF-8 with BOM) and **Exportar XLSX** saves a six-sheet workbook `relatorio-vendas_<from>_<to>.xlsx` locally, without Python, to `~/Downloads` when it exists or the system temporary directory. See [reports.md](reports.md) for metric definitions, the API and verification.
 
-## 12a. Operations, kiosk and backups (Phase 14)
+## 12a. Operations, kiosk and backups (Phases 14–17 and kiosk terminal)
 
-- **Admin → Restaurantes → Editar:** set `Tempo de preparação (min)` and edit weekly hours/date overrides per service (`all`, `dine_in`, `takeaway`, `reservation`). The public API computes dine-in and takeaway open status independently in the restaurant timezone.
-- **Admin → Menus:** product editing includes availability dates/days/time windows and **Especial do dia**; menu header has **Horário do menu** (active/date range/weekdays) and products card has **Editar preços** (bulk pricing) and share (copy a product to another menu with a linked `shared_key` and independent prices). Preview the customer site before publishing.
-- **Admin → Visão geral:** choose `Todos` or one restaurant; cards show real tables, kitchen active/delayed tickets, oldest ticket minutes, open cash shifts/float/cash sales, pending customer orders and ready takeaway orders.
+- **Admin → Restaurantes → Editar:** set `Tempo de preparação (min)` and edit weekly hours/date overrides per service (`all`, `dine_in`, `takeaway`, `reservation`). The public API computes dine-in and takeaway open status independently in the restaurant timezone. Logo and cover images stay bundled in the customer websites.
+- **Admin → Menus:** edits categories/subcategories, products (PT/EN fields, photos, modifiers, sold-out/published, availability dates/days/time windows, **Especial do dia**), **Horário do menu** (active/date range/weekdays), **Editar preços** (bulk pricing) and shared products with independent prices. Menus are current live rows saved directly — there is no draft/publish/archive step or version history, and edits appear immediately on the customer sites and ordering.
+- **Admin → Dashboard:** choose `Todos` or one restaurant; cards show real tables, kitchen active/delayed tickets, oldest ticket minutes, open cash shifts/float/cash sales, pending customer orders and ready takeaway orders.
 - **Staff → Cozinha/Bar:** tickets/items can be held/released; held tickets block actions until released. Timers show time in preparation; newly added items are flagged; takeaway cards show estimated pickup and allow no-show/collected actions.
-- **Staff → Quiosque** (owner/manager): customer-facing takeaway kiosk with photos, PT/EN, pickup slots and retry-safe checkout. Waiter/Kitchen/Bar/Cashier remain text-only.
+- **Staff → Quiosque** (dedicated `kiosk` role, assigned in **Admin → Equipa**): PT/EN start screen, customer-facing takeaway ordering with photos, pickup slots, required name/phone and optional validated email/NIF, and retry-safe checkout with payment at the counter. One minute idle returns to the start screen and clears the cart without signing out or asking for a PIN. **Sair** and **Impressora** require an owner/manager admin PIN (`POST /api/v1/restaurants/{id}/verify-admin-pin`); the PIN dialog closes back to the start screen after one idle minute. Local printer settings support LAN, Bluetooth and USB (Android), 80/58 mm, auto-print and test print; the ESC/POS CP858 customer ticket auto-prints after checkout with retry on failure and never re-creates the order. Waiter/Kitchen/Bar/Cashier remain text-only.
 - **Backups:** `./scripts/backup-db.sh` writes a custom-format dump plus checksum; `./scripts/restore-db.sh <dump> --yes` restores into `<POSTGRES_DB>_restore` by default and verifies row/migration counts. See [operations.md](operations.md) for the Linux checklist.
 
-Temporary pauses are managed in **Admin → Restaurantes → Pausas temporárias**; menu status and version history are managed in **Admin → Menus**. Verify with `make customer-build` and the manual browser checks in [customer-ordering.md](customer-ordering.md).
+Temporary pauses are managed in **Admin → Restaurantes → Pausas temporárias**. Verify with `make customer-build`, `cd apps/pos_staff && flutter test`, and the manual browser checks in [customer-ordering.md](customer-ordering.md).
 
-## 13. Flutter apps (Phases 3–8)
+## 13. Flutter apps (Phases 3–8 and kiosk terminal)
 
 Three Flutter projects (Flutter 3.50.4 stable / Dart 3.14.4):
 
 | Project | Purpose |
 |---------|---------|
-| `apps/packages/pos_core/` | Shared package: generated API client, API + WebSocket connection handling, Drift SQLite menu cache/drafts, local `PrintWorker`, theme and widgets |
-| `apps/pos_admin/` | Admin app: setup/login, overview/dashboard, restaurants and hours/settings, reservations, menus/categories/products/modifiers, tables/QR, staff assignments, printers, shifts, reports (CSV/XLSX export), settings (macOS, Linux, Windows targets) |
-| `apps/pos_staff/` | Staff app: email/PIN login, Waiter/Sala POS with reservation arrivals, Kitchen KDS, Bar KDS and Cashier billing/shifts/printing (Android, iOS targets) |
+| `apps/packages/pos_core/` | Shared package: generated API client, API + WebSocket connection handling, Drift SQLite menu cache/drafts/preferences, local `PrintWorker`, theme and widgets |
+| `apps/pos_admin/` | Admin app: setup/login, Dashboard, Restaurantes, Menus, Mesas e QR, Reservas, Equipa (including `kiosk` role), Impressoras, Turnos, Relatórios (CSV/XLSX export), Definições (macOS, Linux, Windows targets) |
+| `apps/pos_staff/` | Staff app: email/PIN login, Waiter/Sala POS with reservation arrivals, Kitchen/Bar KDS, Cashier billing/shifts/printing and Kiosk/Quiosque terminal (Android, iOS targets) |
 
 Everything is driven by the live Go API and PostgreSQL. No fictional restaurants, menus, staff, orders or sales are bundled. An empty database opens first-time setup in Admin.
 
@@ -345,9 +345,9 @@ adb reverse tcp:8080 tcp:8080
 flutter run
 ```
 
-`API_BASE_URL` is read at compile time through `--dart-define` (the default stays `http://localhost:8080`). On a physical Android tablet use the host LAN IP (for example `http://192.168.1.10:8080`); the main Android manifest includes internet/network permissions and cleartext support for local testing.
+`API_BASE_URL` is read at compile time through `--dart-define` (the default stays `http://localhost:8080`). On a physical Android tablet use the host LAN IP (for example `http://192.168.1.10:8080`); the main Android manifest includes internet/network permissions, Bluetooth/USB permissions for kiosk printing and cleartext support for local testing.
 
-After login with a staff email and PIN, select the restaurant and mode: **Sala** (waiter floor/menu/orders), **Caixa** (bills, in-store payments, refunds, receipts, shifts), **Cozinha** or **Bar** (KDS). The staff app caches menus/drafts locally for offline browsing and draft creation, but an order only counts as sent after server confirmation and bills are never finalized offline.
+After login with a staff email and PIN, select the restaurant and mode: **Sala** (waiter floor/menu/orders), **Caixa** (bills, in-store payments, refunds, receipts, shifts), **Cozinha** or **Bar** (KDS). Users with the dedicated `kiosk` role see only **Quiosque**. The staff app caches menus/drafts locally for offline browsing and draft creation, but an order only counts as sent after server confirmation and bills are never finalized offline.
 
 Admin printer setup and local-network printing (Epson TM-m30II-compatible) are documented in [printing.md](printing.md), including unverified hardware items and Linux PC / Android tablet checklists. Receipts are non-fiscal development documents; certified fiscal issuance remains pending a provider integration.
 
@@ -357,17 +357,18 @@ Admin printer setup and local-network printing (Epson TM-m30II-compatible) are d
 cd apps/packages/pos_core && flutter analyze --no-fatal-infos
 cd apps/pos_admin        && flutter analyze --no-fatal-infos
 cd apps/pos_staff        && flutter analyze --no-fatal-infos
+cd apps/pos_staff        && flutter test   # kiosk widget and printer tests
 
 flutter build macos      # apps/pos_admin, on macOS -> build/macos/Build/Products/Debug/pos_admin.app (use --release for Release)
 flutter build linux      # apps/pos_admin, on Linux
 flutter build apk        # apps/pos_staff, needs Android SDK + accepted licenses
 ```
 
-Or from the repository root: `make flutter-get`, `make flutter-analyze`, `make admin-macos`, `make staff-apk`. Flutter test dependencies and test folders were removed.
+Or from the repository root: `make flutter-get`, `make flutter-analyze`, `make admin-macos`, `make staff-apk`. Automated test folders were mostly removed; the restored kiosk tests in `apps/pos_staff/test` run with `flutter test`.
 
 ### Local printing requirements
 
-The printer must be reachable from the device running the Staff/Admin app on the same LAN (raw TCP port `9100`); the API server never connects to the private printer directly. Configure the printer in Admin first, print a test page, then use the station **Processar pendentes** action. On physical devices confirm Wi-Fi AP client isolation is disabled. See [printing.md](printing.md) for details.
+Station printing (Admin/Staff): the printer must be reachable from the device running the Staff/Admin app on the same LAN (raw TCP port `9100`); the API server never connects to the private printer directly. Configure the printer in Admin first, print a test page, then use the station **Processar pendentes** action. On physical devices confirm Wi-Fi AP client isolation is disabled. Kiosk ticket printing is configured locally on the kiosk device behind the owner/manager admin PIN and supports LAN, plus Bluetooth/USB on Android; it prints directly without the server queue. See [printing.md](printing.md) for details.
 
 ### Regenerating the Dart API client
 

@@ -2,15 +2,17 @@
 
 POS Platform Admin app (Flutter). Built for owners and managers on desktop (macOS, Linux, Windows), with the same responsive layout working in a tablet-width window.
 
-## Phase 2 scope
+## Scope
 
-- Navigation: Overview, Restaurants, Menus, Tables, Staff, Orders, Reservations, Reports, Settings.
+- Navigation: **Dashboard**, **Restaurantes**, **Menus**, **Mesas e QR**, **Reservas**, **Equipa**, **Impressoras**, **Turnos**, **Relatórios**, **Definições**.
 - Layout: permanent dark navy sidebar at `>= 1024` px; app bar + drawer below that.
-- **Overview** calls `GET /api/v1/health` on start, polls every 10 seconds and on demand, and shows the API base URL, API version, database status, server time and last check time. Real dashboard metrics include sales plus tables, kitchen active/delayed tickets, open cash shifts and pending/ready customer orders, filtered by all locations or one restaurant.
-- **Restaurantes** edits details, PT/EN website content, estimated preparation minutes, logo/cover, per-service (`all`/`dine_in`/`takeaway`/`reservation`) weekly periods and date overrides, pickup/reservation/QR settings, preview/publish.
-- **Menus** edits categories/products, PT/EN fields, photos, modifiers/allergens, sold-out/published state, availability and daily special, menu schedules, bulk prices and shared products with independent prices. Menus support draft/published/archived state, publishing with version notes, immutable version history and restore-as-new-version.
-- **Restaurantes** also manages temporary service pauses (all, dine-in, takeaway or reservations) with expiry, reason and early end, alongside weekly hours, closures and date overrides.
-- The remaining workspaces (tables/QR, staff, printers, shifts, reports) are wired to the live API; no sample restaurants, menus, statistics or sales are shown.
+- **Dashboard** calls `GET /api/v1/health` on start, polls every 10 seconds and on demand, and shows the API base URL, API version, database status, server time and last check time. Real dashboard metrics include sales plus tables, kitchen active/delayed tickets, open cash shifts and pending/ready customer orders, filtered by all locations or one restaurant.
+- **Restaurantes** edits details, PT/EN website content, estimated preparation minutes, per-service (`all`/`dine_in`/`takeaway`/`reservation`) weekly periods and date overrides, pickup/reservation/QR settings, temporary service pauses, preview and publish/hide. Restaurant logos and covers are bundled in each customer website; Admin does not edit them.
+- **Menus** edits categories and subcategories, products, PT/EN fields, photos, modifiers/allergens, sold-out/published state, availability and daily special, menu schedules, bulk prices and shared products with independent prices. Menus are current/live rows saved directly — there is no draft/publish/archive workflow or version history.
+- **Reservas** manages calendar/list reservations, filters/search, manual phone bookings, table assignment, edit/confirm/cancel/no-show/complete and blocked periods.
+- **Equipa** manages staff accounts and restaurant roles, including the dedicated `kiosk` role used by kiosk terminals.
+- **Impressoras** configures station printers (Epson TM-m30II-compatible over LAN), station receiving/auto-print/sound/threshold settings, test pages and the print-job review queue.
+- The remaining workspaces (tables/QR, shifts, reports) are wired to the live API; no sample restaurants, menus, statistics or sales are shown.
 
 ## Run
 
@@ -56,10 +58,10 @@ lib/
         ├── overview_page.dart    # Live dashboard and status
         ├── restaurants_page.dart # Website content, media, hours and settings
         ├── reservations_page.dart# Reservation calendar/list and manual actions
-        ├── menus_page.dart       # Menus, categories, products, modifiers, versions
+        ├── menus_page.dart       # Categories/subcategories, products, modifiers and prices
         ├── tables_page.dart      # Zones, tables and QR exports
-        ├── staff_page.dart       # Staff accounts and restaurant roles
-        ├── printers_page.dart    # Printers and routing
+        ├── staff_page.dart       # Staff accounts and restaurant roles (owner/manager/waiter/cashier/kitchen/bar/kiosk)
+        ├── printers_page.dart    # Printers, station settings and print queue
         ├── shifts_page.dart      # Cash shifts
         ├── reports_page.dart     # Settlement reports and exports
         └── settings_page.dart    # Terminal/account settings

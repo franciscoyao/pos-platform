@@ -11,7 +11,8 @@ Shared Flutter package for POS Platform apps: generated Dart API client, connect
 | Typed API facade | `lib/src/api/pos_api.dart` | `PosApi` wraps the generated client. `checkHealth()` returns `HealthBody` or throws `PosApiException` (status code, network error, timeout) |
 | Connection monitoring | `lib/src/api/connection_monitor.dart` | `ApiConnectionMonitor` (`ChangeNotifier`) polls `/api/v1/health`, exposes `ApiConnectionStatus` and `HealthSnapshot` |
 | WebSocket transport | `lib/src/api/pos_socket.dart` | `PosSocket`: reconnecting WebSocket client with JSON decoding and status stream, used against the backend `/api/v1/ws` live updates endpoint |
-| Local database | `lib/src/local/app_database.dart` (+ generated `.g.dart`) | Drift/SQLite with `CachedMenus` (menu snapshots as raw payload JSON) and `LocalDrafts` (unfinished local work). Open on device with `openAppDatabase()` |
+| Local database | `lib/src/local/app_database.dart` (+ generated `.g.dart`) | Drift/SQLite with `CachedMenus` (menu snapshots as raw payload JSON) and `LocalDrafts` (unfinished local work plus preference payloads stored with `draftType = 'pref'`: session/terminal prefs, `kiosk_language`, `kiosk_printer`). Open on device with `openAppDatabase()` |
+| Printing | `lib/src/printing/` | `PrintWorker` for station print jobs (claim → TCP :9100 → complete), with injectable transport. Kiosk customer-ticket printing (LAN/Bluetooth/USB) lives in `apps/pos_staff/lib/src/printing/kiosk_printer.dart` |
 | Design system | `lib/src/theme/` | `PosColors` (official palette), `PosSpacing`/`PosRadii`/`PosBreakpoints`, `PosTheme.light()` |
 | Widgets | `lib/src/widgets/` | `PosButton`, `PosTextField`, `PosDropdown`, `PosCard`, `PosDialog`/`showPosConfirmDialog`, `PosSidebar`, `PosAppShell`, `PosStatusBadge`, `PosLoadingIndicator`, `PosEmptyState`, `PosErrorMessage`, `PosConnectionIndicator`, `PosPageHeader` |
 

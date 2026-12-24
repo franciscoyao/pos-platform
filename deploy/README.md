@@ -64,10 +64,10 @@ Embedded Goose migrations run automatically when the API starts. Back up before 
 
 ```sh
 ./scripts/backup-db.sh
-./scripts/restore-db.sh backups/<file>.dump
+./scripts/restore-db.sh backups/<file>.dump --yes
 ```
 
-The restore script targets a separate database by default; check `docs/operations.md` before restoring in place. Copy `backups/` off the server on a schedule and secure the backup directory.
+The restore script targets a separate database by default and refuses to run without `--yes`; check `docs/operations.md` before restoring in place. Copy `backups/` off the server on a schedule and secure the backup directory.
 
 ## Stop
 
@@ -86,3 +86,4 @@ docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml down
 - [ ] `deploy-prod.sh` completed and health/site checks pass.
 - [ ] Backups are scheduled and copied off-server.
 - [ ] Admin/Staff apps point at the HTTPS API address (`API_BASE_URL` dart-define or login setting).
+- [ ] Kiosk tablets can reach the HTTPS API and, for local ticket printing, their LAN/Bluetooth/USB printer (configured on the device behind the owner/manager admin PIN; no cloud printer access).

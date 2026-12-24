@@ -1,9 +1,12 @@
-# Customer websites, takeaway, QR ordering and table reservations (Phases 9–11, 16)
+# Customer websites, takeaway, kiosk ordering, QR ordering and table reservations (Phases 9–11, 16–17)
 
 Phases 9–11 added the public, mobile-first restaurant websites; Phase 16 split
 them into two independent apps, `web/brasa-de-miraflores` and
-`web/brasa-quente`, with the Go API + Flutter Admin/Staff flows behind them. Payments remain strictly
-in-store: the website never processes online payments or collects card details.
+`web/brasa-quente`, with the Go API + Flutter Admin/Staff flows behind them.
+Menus are served directly from current live rows (Phase 17), and the Flutter
+Staff kiosk is a dedicated `kiosk`-role terminal that submits the same public
+takeaway order endpoint. Payments remain strictly in-store: the website and
+kiosk never process online payments or collect card details.
 
 ## Stack and structure
 
@@ -20,20 +23,27 @@ in-store: the website never processes online payments or collects card details.
 - `backend/db/migrations/00008_customer_ordering.sql`: restaurant ordering
   settings and order channel/customer/pickup/public-reference/status fields.
 - `backend/db/migrations/00018_add_customer_email.sql`: customer email on orders.
+- `backend/db/migrations/00019_add_kiosk_role.sql`: `kiosk` role on restaurant
+  memberships.
+- `backend/db/migrations/00020_add_customer_nif.sql`: customer NIF on orders.
 - `backend/db/migrations/00009_qr_table_ordering.sql`: index on
   `order_events (session_id, id)` for public session event replay.
 - `backend/db/migrations/00010_table_reservations.sql`: reservation settings on
   restaurants, reservation reference/token/table/session/timing/status fields,
   `reservation_tables` and `reservation_blocks`.
-- Flutter Admin: restaurant logo, pickup lead/slot capacity/max-ahead days,
-  QR ordering + QR approval settings, table QR PNG/PDF/all-tables sheets, and
-  the **Reservas** workspace (calendar/list, filters/search, manual bookings,
-  table assignment, edit/confirm/cancel/no-show/complete, blocks, settings).
+- Flutter Admin: pickup lead/slot capacity/max-ahead days, QR ordering + QR
+  approval settings, table QR PNG/PDF/all-tables sheets, and the **Reservas**
+  workspace (calendar/list, filters/search, manual bookings, table assignment,
+  edit/confirm/cancel/no-show/complete, blocks, settings). Restaurant logos and
+  covers are bundled assets in the customer sites.
 - Flutter Staff: pending online/QR order Accept/Reject in the Kitchen/Bar KDS
   (QR cards show `QR · Mesa <label>` and round), Waiter floor pending QR request
   banner and periodic refresh (shows `Conta pedida`), Waiter **Reservas e
   chegadas** panel (Confirmar, Sentar opens/selects the table session, Não
-  compareceu), and the **Takeaway online** tab in Cashier.
+  compareceu), the **Takeaway online** tab in Cashier, and the dedicated
+  **Quiosque** login for the `kiosk` role (PT/EN start screen, idle return,
+  admin PIN controls, optional email/NIF checkout, local LAN/Bluetooth/USB
+  customer ticket printing).
 
 ## Takeaway customer flow (Phase 9)
 
@@ -62,6 +72,33 @@ in-store: the website never processes online payments or collects card details.
    preparation/pickup settings and polls every 5 seconds until a terminal state.
    The live takeaway status (open/closed/unknown) comes from service-specific
    takeaway hours and date overrides.
+
+## Kiosk takeaway flow
+
+The Flutter Staff app's kiosk is a dedicated terminal for users with the `kiosk`
+role (owners/managers keep Sala, Caixa, Cozinha and Bar). It uses the same public
+takeaway endpoints as the website:
+
+1. **Start screen:** the customer chooses **Português** or **English** and taps
+   **Começar pedido / Start order**. The language preference is stored locally;
+   a closed-takeaway badge is shown when takeaway is closed.
+2. **Idle return:** one minute without activity on the menu, cart or confirmation
+   returns to the start screen and clears the cart/fields. It never signs out or
+   asks for a PIN. An admin-PIN dialog left idle for one minute also closes back
+   to the start screen.
+3. **Ordering:** browse the takeaway menu with photos, categories, modifiers and
+   sold-out states; choose a pickup slot; enter name, phone and optional
+   **email** and **NIF** (validated, 9 digits). Submit uses a stable
+   `submission_id` so retries return the same order.
+4. **Confirmation:** shows the order reference, pickup time and total, payment
+   at the counter, and the print status with a retry action if printing failed.
+   **Novo pedido** returns to the menu.
+5. **Printing:** if a printer is configured locally (LAN/Bluetooth/USB, 80/58 mm,
+   auto-print on), the customer ESC/POS CP858 ticket is auto-printed after
+   submission. See [printing.md](printing.md).
+6. **Admin PIN:** **Sair** and **Impressora** require an owner/manager PIN via
+   `POST /api/v1/restaurants/{restaurantId}/verify-admin-pin`; a valid PIN is
+   needed to sign out or change printer settings.
 
 ## QR table ordering flow (Phase 10)
 
@@ -158,7 +195,7 @@ Public (no bearer token; `/api/v1/public/*` is whitelisted in auth middleware):
 | `GET` | `/api/v1/public/restaurants/{restaurantId}` | Restaurant details, hours and closures |
 | `GET` | `/api/v1/public/restaurants/{restaurantId}/menu?type=takeaway\|dine_in` | Public menu with modifiers and availability |
 | `GET` | `/api/v1/public/restaurants/{restaurantId}/pickup-slots?date=YYYY-MM-DD` | Available pickup slots and remaining capacity |
-| `POST` | `/api/v1/public/restaurants/{restaurantId}/takeaway-orders` | Submit a takeaway order with pickup time and customer email |
+| `POST` | `/api/v1/public/restaurants/{restaurantId}/takeaway-orders` | Submit a takeaway order with pickup time, customer email (optional) and NIF (optional, 9 digits) |
 | `GET` | `/api/v1/public/orders/{reference}` | Track a takeaway order by public reference |
 | `GET` | `/api/v1/public/qr/{restaurantId}?table={token}` | Resolve table QR to restaurant, table and active session (or `requires_staff_open`) |
 | `POST` | `/api/v1/public/qr/{restaurantId}/orders` | Submit a QR round to the open table session (idempotent `submission_id`) |
@@ -222,11 +259,16 @@ Staff (authenticated):
 - Collection is rejected until the bill is fully paid or closed in-store.
 - KDS ticket progress (`start`/`ready`) updates the customer-facing status; all
   tickets completed can move a QR order to collected.
+- Server-side validation also checks customer email format when provided and
+  the 9-digit NIF format (`customer_nif`, stored on the order and returned in
+  customer order DTOs).
 - Phase 14 adds KDS ticket/item holds (held tickets reject actions until
   released), preparation timestamps, added/cancelled item clarity, takeaway
-  no-show (blocked once collected) and estimated pickup time. A customer-facing
-  Flutter **Quiosque** mode submits the same public takeaway-order endpoint with
-  photos and prompt payment at the restaurant. See [operations.md](operations.md).
+  no-show (blocked once collected) and estimated pickup time. The Flutter
+  **Quiosque** mode (dedicated `kiosk` role) submits the same public
+  takeaway-order endpoint with photos, optional email/NIF and prompt payment at
+  the restaurant, printing its customer ticket locally. See [operations.md](operations.md)
+  and [printing.md](printing.md).
 - Reservations require an enabled restaurant, valid party/time within opening
   hours and closures, and no overlap with existing active reservations, buffers
   or blocks. Overlaps return `409 Conflict`; concurrent requests are serialized
@@ -237,9 +279,13 @@ Staff (authenticated):
   rejected after seating.
 - No online payments, no card details, no fiscal document issuance.
 
-## Menu status and temporary pauses (Phase 16)
+## Current menus and temporary pauses (Phases 16–17)
 
-- Public menus and order submission only accept menus whose status is `published`. Draft/archived menus return an unavailable menu state on the customer site with a clear notice.
+- Public menus and order submission read the current live menu rows directly
+  (Phase 17 removed the menu draft/published/archived status and version
+  history). Active menus within their schedule are exposed; inactive or
+  out-of-schedule menus return an unavailable state on the customer site with a
+  clear notice.
 - Temporary pauses (`all`, `dine_in`, `takeaway`, `reservation`) are managed in Admin **Restaurantes → Pausas temporárias** with an expiry (maximum 31 days), optional PT/EN reason and early end.
 - While a pause is active, public status shows `paused`, pickup slots and takeaway submission reject paused times, reservation availability/booking rejects paused times, and QR order submission rejects paused dine-in service.
 
@@ -308,8 +354,9 @@ it removes published DB/API ports and serves the sites over HTTPS through Caddy.
      staff user and at least one zone/table in Admin (no sample data). Enable
      **Pedidos por QR**; choose approval on/off. Download/print the table QR and
      confirm it points at the matching site path.
-   - Publish each menu in Admin **Menus**, then verify draft/archived menus show
-     the unavailable notice and cannot be ordered from; publish again to restore.
+   - Edit a menu/product in Admin **Menus** and confirm the change appears
+     immediately on the customer site (current menus only; no publish step or
+     version history).
    - Create a temporary pause and confirm the site shows the paused notice and
      disables checkout/reservation/QR ordering for that service until expiry or early end.
    - Place a takeaway order from the match site (or both), confirm the cart survives refresh,

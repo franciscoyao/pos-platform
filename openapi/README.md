@@ -1,6 +1,6 @@
 # OpenAPI
 
-`openapi.yaml` and `openapi.json` in this directory are the OpenAPI 3.1.0 documents for the POS Platform API. Both are generated from the Huma operation registry in `backend/internal/api` - do not edit them by hand.
+`openapi.yaml` and `openapi.json` in this directory are the OpenAPI 3.1.0 documents for the POS Platform API. Both are generated from the Huma operation registry in `backend/internal/api` - do not edit them by hand. The current committed spec has 126 `/api/v1` paths (including `POST /api/v1/restaurants/{restaurantId}/verify-admin-pin` and customer `customer_nif` fields).
 
 - `openapi.yaml` is for review and diffs.
 - `openapi.json` is the input for the Dart client generator used by `apps/packages/pos_core`.

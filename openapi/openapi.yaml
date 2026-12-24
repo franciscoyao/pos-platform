@@ -12,6 +12,14 @@ components:
         - amount_cents
         - reason
       type: object
+    AdminPinResult:
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+      required:
+        - valid
+      type: object
     BillDetailDTO:
       additionalProperties: false
       properties:
@@ -626,6 +634,8 @@ components:
           type: string
         customer_name:
           type: string
+        customer_nif:
+          type: string
         customer_phone:
           type: string
         estimated_pickup_at:
@@ -687,6 +697,7 @@ components:
         - customer_name
         - customer_phone
         - customer_email
+        - customer_nif
         - session_id
         - table_label
         - round_number
@@ -3025,6 +3036,8 @@ components:
           type: string
         customer_name:
           type: string
+        customer_nif:
+          type: string
         customer_phone:
           type: string
         items:
@@ -4946,6 +4959,14 @@ components:
         - net_cents
         - vat_cents
         - gross_cents
+      type: object
+    VerifyAdminPinRequest:
+      additionalProperties: false
+      properties:
+        pin:
+          type: string
+      required:
+        - pin
       type: object
     WebsitePreviewDTO:
       additionalProperties: false
@@ -8439,6 +8460,49 @@ paths:
       summary: Submit a takeaway order with a pickup number
       tags:
         - orders
+  /api/v1/restaurants/{restaurantId}/verify-admin-pin:
+    post:
+      operationId: verifyAdminPin
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyAdminPinRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPinResult"
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Forbidden
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Verify an owner or manager PIN for the restaurant
+      tags:
+        - auth
   /api/v1/restaurants/{restaurantId}/website-preview:
     get:
       operationId: getWebsitePreview

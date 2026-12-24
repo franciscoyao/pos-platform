@@ -55,10 +55,13 @@ Admin navigation includes **Relatórios**. The page provides:
 
 ## Verification
 
-Automated test suites were removed from the repository in Phase 16. Use the static checks and builds:
+Automated test suites were removed from the repository in Phase 16, except the
+kiosk widget/printer tests in `apps/pos_staff/test`. Use the static checks,
+builds and those tests:
 
-- `openapi/openapi.yaml`/`openapi.json` expose `GET /api/v1/reports/sales` and the Dart client in `apps/packages/pos_core/lib/src/generated` is regenerated from it (126 `/api/v1` paths).
+- `openapi/openapi.yaml`/`openapi.json` expose `GET /api/v1/reports/sales` (126 `/api/v1` paths); the Dart client in `apps/packages/pos_core/lib/src/generated` is generated from `openapi/openapi.json`.
 - Backend: `cd backend && gofmt -w . && go build ./... && go vet ./...`.
 - Flutter Admin: `cd apps/pos_admin && flutter analyze --no-fatal-infos && flutter build macos`.
+- Flutter Staff kiosk tests: `cd apps/pos_staff && flutter analyze --no-fatal-infos && flutter test`.
 - Manual API checks cover settled-only filtering, discounts/VAT/payments/refunds, timezone boundaries and overrides, multi-restaurant consolidation, single-restaurant reports, dashboard consistency, validation/auth rules and archived-restaurant exclusion using real local data or a temporary database.
 - Manual UI checks cover the Reports workspace (summary/charts/tables, filters and query parameters, CSV/XLSX export bytes and filenames) and the CSV/XLSX writers (UTF-8 BOM, ZIP/CRC32, sheets, escaping).

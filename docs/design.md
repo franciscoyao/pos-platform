@@ -1,6 +1,6 @@
 # Design direction
 
-POS Platform uses a professional restaurant-software look: a **white workspace**, **dark navy navigation**, clear typography, large touch targets, rounded cards, responsive layouts and consistent spacing. The Flutter apps take every token from `apps/packages/pos_core/lib/src/theme`, so both apps stay consistent.
+POS Platform uses a professional restaurant-software look: a **white workspace**, **dark navy navigation**, clear typography, large touch targets, rounded cards, responsive layouts and consistent spacing. The Flutter Admin and Staff station screens take every token from `apps/packages/pos_core/lib/src/theme`, so they stay consistent. The customer websites and the Staff kiosk (**Quiosque**) intentionally use a separate warm cream/tomato-red/amber appetite-driven visual language to match each restaurant's logo and make customers want to order and eat.
 
 ## Palette
 
@@ -82,5 +82,6 @@ The system UI font stack (San Francisco on Apple devices, Roboto on Android, Seg
 
 ## Application
 
-- **Phase 2:** `pos_core` provides `PosTheme.light()`, tokens and widgets; `pos_admin` and `pos_staff` use them. `web/brasa-de-miraflores` and `web/brasa-quente` use the same palette as CSS variables in their React/Tailwind apps.
-- **Later phases:** new screens compose the shared widgets; the React customer site mirrors these tokens.
+- **Phase 2:** `pos_core` provides `PosTheme.light()`, tokens and widgets; `pos_admin` and the station screens of `pos_staff` (Waiter, Kitchen/Bar, Cashier) use them.
+- **Customer websites and kiosk:** `web/brasa-de-miraflores` and `web/brasa-quente` share a warm cream `#FFF7EA` surface, tomato-red `#C1121F` headline/CTA accents, orange/amber highlights, olive accents, rounded cards and pill CTAs, with each restaurant's logo, hero and gallery photos bundled as fixed assets. The Staff kiosk (**Quiosque**, `apps/pos_staff/lib/src/pages/kiosk_page.dart`) mirrors that visual language with its own `_K` palette (cream `#FFF7EA`, red `#C1121F`, espresso `#1B1714`, amber/gold highlights, warm brown text, soft tile lines) and large touch-first cards/CTAs so the ordering flow feels like the customer website.
+- **Later phases:** new Admin/station screens compose the shared `pos_core` widgets; the customer sites and kiosk keep their restaurant-branded warm palette. Both surfaces always state that payment is at the restaurant and never present online checkout.
