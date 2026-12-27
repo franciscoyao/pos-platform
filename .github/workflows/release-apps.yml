@@ -211,6 +211,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -225,6 +227,8 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$TAG"
+          cp scripts/macos-open-pos-app.sh dist/macos-open-pos-app.sh
+          cp docs/macos-app-install.md dist/macos-app-install.md
           cd dist
           sha256sum * > SHA256SUMS
           ls -lh
@@ -234,7 +238,7 @@ jobs:
           \`${API_BASE_URL}\`
 
           ## Downloads
-          - **macOS:** unzip the archive for your Mac (\`macos-arm64\`, \`macos-x86_64\`, or \`macos-universal\`) and open \`pos_admin.app\` or \`pos_staff.app\`. The builds are not notarized; right-click → Open, or allow them in System Settings → Privacy & Security.
+          - **macOS:** unzip the archive for your Mac (\`macos-arm64\`, \`macos-x86_64\`, or \`macos-universal\`) and open \`pos_admin.app\` or \`pos_staff.app\`. The builds are not notarized; right-click → Open, or allow them in System Settings → Privacy & Security. If Gatekeeper blocks the app, download \`macos-open-pos-app.sh\` and run \`bash macos-open-pos-app.sh pos_admin\` (or pass the \`.app\`/\`.zip\` path); see \`macos-app-install.md\`.
           - **Windows x64:** unzip and run \`pos_admin.exe\` or \`pos_staff.exe\`.
           - **Linux x64:** extract the \`.tar.gz\` and run \`./pos_admin\` or \`./pos_staff\`.
           - **Android (Staff):** install \`pos-staff-android.apk\` (allow installation from this source). Signed with the Flutter debug key for sideloading, not for Google Play.

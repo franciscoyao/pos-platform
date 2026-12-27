@@ -26,7 +26,7 @@ GitHub Releases provide downloadable builds for **POS Admin** and **POS Staff** 
 - **POS Admin:** macOS, Windows, Linux
 - **POS Staff:** macOS, Windows, Linux, and Android APK
 
-Because the repository is private, downloads require a GitHub account with repository access. To build and publish a new release, run the **Release downloadable apps** workflow (`.github/workflows/release-apps.yml`) with the API base URL and release tag.
+Because the repository is private, downloads require a GitHub account with repository access. On macOS, if Gatekeeper blocks the first launch, run `bash scripts/macos-open-pos-app.sh pos_admin` (or `pos_staff`); see [docs/macos-app-install.md](docs/macos-app-install.md). To build and publish a new release, run the **Release downloadable apps** workflow (`.github/workflows/release-apps.yml`) with the API base URL and release tag.
 
 ## What is in the repository
 
