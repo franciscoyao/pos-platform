@@ -1,4 +1,4 @@
-# Operations, menus, pauses, kiosk terminal and backups (Phases 14–17)
+# Operations, menus, pauses, kiosk terminal and backups
 
 Phase 14 builds on the editable restaurant profiles (Brasa de Miraflores, Brasa Quente) without inventing prices, products, hours or photos. Menu, hours and contact content stays in PostgreSQL and is edited through Flutter Admin; the two customer websites remain independent React + Vite + TypeScript + Tailwind apps (`web/brasa-de-miraflores`, `web/brasa-quente`) with their logo and home hero photo bundled as fixed assets.
 
@@ -33,7 +33,7 @@ Phase 14 builds on the editable restaurant profiles (Brasa de Miraflores, Brasa 
 | Flutter Admin | Yes — previews for products only |
 | Flutter Waiter, Kitchen, Bar, Cashier | No — text-only product buttons/tickets; these screens never request product photo URLs |
 
-Product photos are bounded and thumbnailed (`product` 1000/480 px), served with `Cache-Control: public, max-age=3600`. Public product DTOs expose `has_photo` rather than photo URLs. Each customer website bundles its restaurant logo and home hero image as fixed Vite assets (`src/assets`), so they stay on the site regardless of backend or Admin changes; Admin no longer exposes logo/cover upload, removal or URL controls. Legacy backend logo/cover endpoints remain only for API compatibility.
+Product photos are bounded and thumbnailed (`product` 1000/480 px), served with `Cache-Control: public, max-age=3600`. Public product DTOs expose `has_photo` rather than photo URLs. Each customer website bundles its restaurant logo and home hero image as fixed Vite assets from its own `pictures/` folder, so they stay on the site regardless of backend or Admin changes; Admin no longer exposes logo/cover upload, removal or URL controls. Legacy backend logo/cover endpoints remain only for API compatibility.
 
 ## Kitchen and takeaway
 
@@ -47,7 +47,7 @@ Product photos are bounded and thumbnailed (`product` 1000/480 px), served with 
 
 - Two independent apps, `web/brasa-de-miraflores` (served at `/brasa-de-miraflores/`) and `web/brasa-quente` (served at `/brasa-quente/`), each scoped to its own restaurant with independent package.json, Vite base, branding and build. Caddy redirects `/` to Miraflores.
 - Each homepage uses the restaurant's fixed bundled logo and home hero photo in a warm appetite-driven editorial layout inspired by Street Smash: warm cream `#FFF7EA` surfaces, tomato-red `#C1121F` headline/CTA accents, orange/amber highlights, olive accents, full-width hero photo with a red-orange scrolling ticker card, large editorial About statement, bold action rows for menu/takeaway/reservations, a gallery section, butter-toned hours, dark warm contact card with amber CTA, red-orange footer, PT/EN toggle and responsive desktop/mobile layouts.
-- **Homepage gallery (photos added later):** the `Galeria` section has four slots (one large, two small, one wide). Until real photos exist, each slot renders a warm-gradient placeholder labelled `Grelhados na brasa`, `À mesa`, `Takeaway` and `Sabor da casa`. To fill the slots, put up to four JPG/JPEG/PNG/WebP/AVIF files (e.g. `01-grelhados.jpg`, `02-sala.jpg`, `03-takeaway.jpg`, `04-detalhe.jpg`) into `web/brasa-de-miraflores/src/assets/gallery/` and/or `web/brasa-quente/src/assets/gallery/`. Files are sorted by filename, the first four are used, and any remaining slots keep their placeholders. Then rebuild with `./scripts/build-customer.sh` (or that app's `npm run build`); no code changes are needed. Landscape photos around 1600×1200/1200×900, under ~800 KB, with a consistent crop work best. To replace the hero or logo later, replace `src/assets/hero.jpg` and `src/assets/logo.png` (Miraflores) / `src/assets/logo.jpg` (Quente) and rebuild. Street Smash imagery is style reference only; do not copy its photos.
+- **Pictures folder (logo, hero, gallery, product photos):** each website has its own drop-in folder `web/<site>/pictures/` (see the README inside): `logo.(png|jpg|webp)` and `hero.(jpg|png|webp)` at the root, up to four gallery photos in `gallery/` sorted by filename (e.g. `01-grelhados.jpg`, `02-sala.jpg`, `03-takeaway.jpg`, `04-detalhe.jpg`; the first four fill the large, two small and wide homepage slots), and optional per-dish photos in `products/` named after the product with spaces/accents/punctuation ignored (`frango-assado.jpg` matches `Frango Assado`). The site discovers files automatically in any JPG/JPEG/PNG/WebP/AVIF format; missing pictures fall back to a red initials logo badge, a warm gradient hero, the labelled gallery placeholders (`Grelhados na brasa`, `À mesa`, `Takeaway`, `Sabor da casa`) or the dish initial. Admin-uploaded product photos take priority over local product files, and local product files are bundled only into the customer website (Admin/kiosk keep using uploaded photos). `./scripts/site-pictures.sh` (or `make site-pictures`) reports what is set or missing; `./scripts/site-pictures.sh optimize [--build]` resizes/compresses pictures in place (logo 512 px, hero/gallery 1600 px, products 1000 px) and optionally rebuilds both sites. Recommended: logo 512×512, hero ~1600×900 landscape, gallery ~1600×1200, products ~1000×750, under ~500 KB each. Street Smash imagery is style reference only; do not copy its photos.
 - Caddy serves `index.html` with `no-store` so a fresh build is always picked up, caches hashed `/assets/*` as immutable (missing assets return 404 instead of HTML), and redirects the legacy `/restaurants/<id>` homepage path to the site root.
 - Takeaway pages show live takeaway status, today's takeaway hours when configured, estimated preparation minutes, daily-special badges, unavailable/out-of-schedule-menu notices and sold-out states.
 - Tracking handles `Estimated ready time` and the no-show panel explaining that the order was not collected and to contact the restaurant.
@@ -87,14 +87,31 @@ Kiosk is a dedicated staff role and login rather than an owner/manager mode:
   ticket. Payment is always at the counter; no card details or online payment
   are collected.
 - **Customer ticket printing:** local to the kiosk device (pref `kiosk_printer`):
-  LAN (host/port), Bluetooth or USB (Android native `pos_staff/printer` channel),
-  80/58 mm paper, auto-print toggle and test print. After a successful order the
+  LAN (host/port) on all platforms, or Bluetooth/USB through the platform
+  `pos_staff/printer` channel (Android Bluetooth SPP/USB, iOS Bluetooth BLE
+  only with no direct USB, macOS/Linux CUPS queues, Windows print queues and
+  paired Bluetooth COM ports, Linux `/dev/usb/lp*`/BlueZ), 80/58 mm paper,
+  auto-print toggle and test print. After a successful order the
   ESC/POS CP858 ticket (restaurant, reference, pickup time, customer details,
   items, total, non-fiscal notice) is auto-printed; failures show a retry action
   and never re-submit the order. See [printing.md](printing.md).
 - **Reliability:** the menu refreshes silently every 45 seconds; the kiosk
   retries checkout with the same submission ID after a failed send and shows
   print errors with a retry action.
+
+## Waiter local printer
+
+- **Configuration:** Staff waiter **Ajustes → Impressora** stores a printer per
+  restaurant (pref `waiter_printer_<restaurantId>`) with LAN, Bluetooth or USB,
+  80/58 mm paper and test print. No admin PIN is required because the device is
+  already logged in as staff.
+- **Printing and fallback:** waiter receipt printing renders the non-fiscal
+  receipt through `POST /api/v1/bills/{billId}/receipt-payload` and sends it
+  locally using the same platform transports as the kiosk (iOS supports LAN and
+  Bluetooth BLE only, not direct USB). If no waiter printer is configured for the
+  restaurant, the server `POST /api/v1/bills/{billId}/print` queue flow is used.
+  A failed local send shows an error and is not queued, avoiding duplicates. See
+  [printing.md](printing.md).
 
 ## Reliability
 
@@ -120,27 +137,25 @@ Scripts live in `scripts/` and use the Compose `db` container and `.env` credent
 
 - `backup-db.sh` runs `pg_dump --format=custom --no-owner --no-acl`, fails on an empty file and writes a SHA-256 checksum when `sha256sum`/`shasum` is available.
 - `restore-db.sh` refuses to run without `--yes`, validates the target name, verifies the checksum when present, terminates connections, drops/recreates the target, restores with `--exit-on-error`, then verifies `restaurants` and applied `goose_db_version` counts. The default target `pos_platform_restore` means production/local data is not replaced unless explicitly named.
-- **Local macOS verification (historical):** an earlier backup/restore round-trip verified the checksum and restored into `pos_platform_restore` with the expected restaurants and migration counts, then dropped the temporary restore database without touching local data. Re-run `backup-db.sh` and `restore-db.sh <file> --yes` after schema changes; the current schema has migrations 00001–00020.
+- **Local macOS verification (historical):** an earlier backup/restore round-trip verified the checksum and restored into `pos_platform_restore` with the expected restaurants and migration counts, then dropped the temporary restore database without touching local data. Re-run `backup-db.sh` and `restore-db.sh <file> --yes` after schema changes; the current schema has migrations `00001`–`00023`.
 - **Linux testing checklist (pending, requires Linux PC):**
   1. `docker compose up -d --build --wait`
   2. `./scripts/backup-db.sh` and confirm the `.dump`/`.sha256` files are non-empty.
   3. `./scripts/restore-db.sh backups/<file>.dump --yes`
-  4. Confirm `Restore verified: database=pos_platform_restore restaurants=<N> goose_versions=<expected>` matches the source database's applied migrations (00001–00020) and compare `restaurants`, menu/product counts and `goose_db_version`.
+  4. Confirm `Restore verified: database=pos_platform_restore restaurants=<N> goose_versions=<expected>` matches the source database's applied migrations (`00001`–`00023`) and compare `restaurants`, menu/product counts and `goose_db_version`.
   5. Drop the temporary restore database and repeat after a planned API upgrade to confirm restore compatibility.
   6. Restore must not target the live database without `--database` and `--yes`; test first on a copy.
 
 ## Verification
 
-Automated test suites were removed from the repository in Phase 16, except for
-the kiosk widget and printer tests in `apps/pos_staff/test`. Use static checks,
-builds and those tests:
+Use static checks, builds and live stack health checks:
 
 ```sh
 cd backend && gofmt -w . && go build ./... && go vet ./...
 cd .. && make customer-build
-cd apps/pos_admin && flutter analyze --no-fatal-infos && flutter build macos
-cd ../pos_staff && flutter analyze --no-fatal-infos && flutter test
+cd apps/pos_admin && flutter analyze && flutter build macos
+cd ../pos_staff && flutter analyze && flutter build macos
 ```
 
 Manual checks: edit a product, category, photo or modifier group in Admin and confirm it appears immediately on the customer site and is accepted by ordering; confirm Admin clearly shows the selected restaurant while editing and exposes no version/publish controls; confirm the customer `/` homepage is the only homepage and `/restaurants/:id` redirects to it; create an active pause and confirm the customer site/order/reservation/QR paths reject or disable that service until expiry or early end. Kiosk checks: log in with a `kiosk`-role user, confirm the PT/EN start screen, 1-minute idle return without PIN/logout, admin PIN required for sign-out/printer settings, PIN dialog idle return, optional email/NIF validation, ticket auto-print and print retry.
-Not yet verified: running the backup/restore scripts on a Linux host; manual browser interaction on the customer site and manual device/tablet testing of KDS hold/release, kiosk checkout/printing, station release/auto-print and print review flows; physical Epson TM-m30II output, CP858 accents/€, paper widths, kiosk Bluetooth/USB printing and Wi-Fi/VLAN reachability remain subject to the on-site checklist in [printing.md](printing.md). No cloud deployment was performed and no real printer hardware was available for automated tests.
+Not yet verified: running the backup/restore scripts on a Linux host; manual browser interaction on the customer site and manual device/tablet testing of KDS hold/release, kiosk checkout/printing, station release/auto-print and print review flows; physical Epson TM-m30II output, CP858 accents/€, paper widths, kiosk/waiter Bluetooth/USB printing on Android/iOS/macOS/Windows/Linux and Wi-Fi/VLAN reachability remain subject to the on-site checklists in [printing.md](printing.md). No cloud deployment was performed and no real printer hardware was available for verification.

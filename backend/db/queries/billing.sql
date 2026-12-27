@@ -21,6 +21,20 @@ SELECT * FROM bills WHERE order_id = $1 AND status <> 'cancelled' ORDER BY creat
 -- name: GetBillBySession :one
 SELECT * FROM bills WHERE session_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1;
 
+-- name: GetBillByOrderItem :one
+SELECT b.* FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+WHERE bi.order_item_id = $1
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1;
+
+-- name: GetBillContainingOrder :one
+SELECT b.* FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+WHERE bi.order_id = $1 AND b.status <> 'cancelled'
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1;
+
 -- name: ListBillsByRestaurant :many
 SELECT b.*, dt.label AS table_label
 FROM bills b
@@ -127,6 +141,13 @@ SELECT COALESCE(SUM(amount_cents), 0)::bigint AS allocated FROM payment_allocati
 
 -- name: ListAllocationsByPayment :many
 SELECT * FROM payment_allocations WHERE payment_id = $1;
+
+-- name: ListBillAllocations :many
+SELECT pa.payment_id, pa.bill_item_id, pa.amount_cents, bi.name_pt
+FROM payment_allocations pa
+JOIN bill_items bi ON bi.id = pa.bill_item_id
+WHERE bi.bill_id = $1
+ORDER BY bi.created_at, bi.id;
 
 -- name: CreateRefund :one
 INSERT INTO refunds (

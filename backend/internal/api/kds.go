@@ -49,6 +49,7 @@ type kdsSnapshotDTO struct {
 	ServerTime        time.Time          `json:"server_time"`
 	LatestEventID     int64              `json:"latest_event_id"`
 	AutoReceive       bool               `json:"auto_receive"`
+	AutoAccept        bool               `json:"auto_accept"`
 	AutoPrint         bool               `json:"auto_print"`
 	NotificationSound string             `json:"notification_sound"`
 	WarningMinutes    int                `json:"warning_minutes"`
@@ -128,6 +129,7 @@ func (s *server) kdsSnapshot(ctx context.Context, q *sqlc.Queries, restID uuid.U
 		ServerTime:        time.Now().UTC(),
 		LatestEventID:     latest,
 		AutoReceive:       setting.AutoReceive,
+		AutoAccept:        setting.AutoAccept,
 		AutoPrint:         setting.AutoPrint,
 		NotificationSound: setting.NotificationSound,
 		WarningMinutes:    int(setting.WarningMinutes),

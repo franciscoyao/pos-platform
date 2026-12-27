@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -655,7 +656,7 @@ func (s *server) customerOrderDetail(ctx context.Context, q *sqlc.Queries, order
 		ID: order.ID.String(), RestaurantID: order.RestaurantID.String(), Reference: ref,
 		Channel: order.Channel, Status: order.Status, CustomerName: order.CustomerName,
 		CustomerPhone: order.CustomerPhone, CustomerEmail: order.CustomerEmail, CustomerNif: order.CustomerNif,
-		SessionID: optionalUUIDPtr(order.SessionID),
+		SessionID:   optionalUUIDPtr(order.SessionID),
 		RoundNumber: int(order.RoundNumber), PickupNumber: order.PickupNumber, PickupAt: optionalTime(order.PickupAt),
 		EstimatedPickupAt: estimatedPickupAt, NoShow: order.Status == "no_show",
 		Notes: order.Notes, RejectionReason: order.RejectionReason, Items: make([]orderItemDTO, 0, len(items)),
@@ -676,7 +677,15 @@ func (s *server) customerOrderDetail(ctx context.Context, q *sqlc.Queries, order
 	if order.SessionID.Valid {
 		bill, billErr = q.GetOpenBillBySession(ctx, order.SessionID)
 		if errors.Is(billErr, pgx.ErrNoRows) {
+			if sess, err := q.GetSession(ctx, uuid.UUID(order.SessionID.Bytes)); err == nil && sess.MergedIntoSessionID.Valid {
+				bill, billErr = q.GetOpenBillBySession(ctx, sess.MergedIntoSessionID)
+			}
+		}
+		if errors.Is(billErr, pgx.ErrNoRows) {
 			bill, billErr = q.GetBillBySession(ctx, order.SessionID)
+		}
+		if errors.Is(billErr, pgx.ErrNoRows) {
+			bill, billErr = q.GetBillContainingOrder(ctx, pgtype.UUID{Bytes: order.ID, Valid: true})
 		}
 	} else {
 		bill, billErr = q.GetBillByOrder(ctx, pgtype.UUID{Bytes: order.ID, Valid: true})
@@ -768,11 +777,33 @@ func (s *server) activateOrder(ctx context.Context, q *sqlc.Queries, rest sqlc.R
 	orderUUID := pgtype.UUID{Bytes: order.ID, Valid: true}
 	var bill sqlc.Bill
 	if order.SessionID.Valid {
-		bill, err = q.GetOpenBillBySession(ctx, order.SessionID)
+		sess, err := q.GetSession(ctx, optionalUUID(order.SessionID))
+		if err != nil {
+			return err
+		}
+		if sess.Status == "merged" && sess.MergedIntoSessionID.Valid {
+			sess, err = q.GetSession(ctx, optionalUUID(sess.MergedIntoSessionID))
+			if err != nil {
+				return err
+			}
+		}
+		if sess.Status != "open" && sess.Status != "bill_requested" {
+			return errConflict("This table session is no longer active.")
+		}
+		sessUUID := pgtype.UUID{Bytes: sess.ID, Valid: true}
+		bill, err = q.GetOpenBillBySession(ctx, sessUUID)
 		if errors.Is(err, pgx.ErrNoRows) {
+			if _, berr := q.GetBillBySession(ctx, sessUUID); berr == nil {
+				return errConflict("The bill for this table is no longer open.")
+			} else if !errors.Is(berr, pgx.ErrNoRows) {
+				return berr
+			}
 			bill, err = q.CreateBill(ctx, sqlc.CreateBillParams{
-				RestaurantID: rest.ID, SessionID: order.SessionID, Type: "dine_in",
+				RestaurantID: rest.ID, SessionID: sessUUID, Type: "dine_in",
 			})
+		}
+		if err != nil {
+			return err
 		}
 	} else {
 		bill, err = q.GetBillByOrder(ctx, orderUUID)
@@ -1040,6 +1071,9 @@ func (s *server) submitPublicTakeawayOrder(ctx context.Context, rest sqlc.Restau
 			return err
 		}
 		if existing, err := q.GetOrderBySubmissionID(ctx, submissionID); err == nil {
+			if existing.RestaurantID != rest.ID {
+				return errConflict("submission_id was already used for another restaurant.")
+			}
 			created = existing
 			return nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -1083,15 +1117,15 @@ func (s *server) submitPublicTakeawayOrder(ctx context.Context, rest sqlc.Restau
 		if count >= int64(currentRest.PickupMaxOrdersPerSlot) {
 			return errConflict("The selected pickup slot is full. Please choose another time.")
 		}
+		if _, err := tx.Exec(ctx, "SELECT id FROM restaurants WHERE id = $1 FOR UPDATE", rest.ID); err != nil {
+			return err
+		}
 		priced, err := resolveOrderItems(ctx, q, rest.ID, "takeaway", body.Items)
 		if err != nil {
 			return err
 		}
 		ref, err := newPublicReference()
 		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "SELECT id FROM restaurants WHERE id = $1 FOR UPDATE", rest.ID); err != nil {
 			return err
 		}
 		next, err := q.NextPickupNumber(ctx, rest.ID)
@@ -1399,46 +1433,94 @@ func (s *server) registerCustomerOrders(h huma.API) {
 		}
 		var events []pendingEvent
 		var updated sqlc.Order
-		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
-			if _, err := tx.Exec(ctx, "SELECT id FROM orders WHERE id = $1 FOR UPDATE", order.ID); err != nil {
-				return err
+		var txErr error
+		layoutChanged := errors.New("table layout changed")
+		// Lock sessions before the order (same global order as merge/separate)
+		// and include the merged target session if the source table was merged.
+		// Retry if the table layout changed between pre-read and locking.
+		for attempt := 0; attempt < 4; attempt++ {
+			events = nil
+			updated = sqlc.Order{}
+			sessionIDs := []uuid.UUID{}
+			if order.SessionID.Valid {
+				sid := optionalUUID(order.SessionID)
+				sessionIDs = append(sessionIDs, sid)
+				if pre, perr := s.q.GetSession(ctx, sid); perr == nil && pre.Status == "merged" && pre.MergedIntoSessionID.Valid {
+					if tid := optionalUUID(pre.MergedIntoSessionID); tid != sid {
+						sessionIDs = append(sessionIDs, tid)
+					}
+				}
 			}
-			current, err := q.GetOrder(ctx, order.ID)
-			if err != nil {
-				return err
-			}
-			if current.Status == "accepted" || current.Status == "preparing" || current.Status == "ready" {
-				updated = current
-				return nil
-			}
-			if current.Status != "received" {
-				return errConflict("This order can no longer be accepted (status: " + current.Status + ").")
-			}
-			if current.SessionID.Valid {
-				if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE", optionalUUID(current.SessionID)); err != nil {
+			sort.Slice(sessionIDs, func(i, j int) bool { return sessionIDs[i].String() < sessionIDs[j].String() })
+			txErr = s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+				if len(sessionIDs) > 0 {
+					if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = ANY($1) ORDER BY id FOR UPDATE", sessionIDs); err != nil {
+						return err
+					}
+				}
+				if _, err := tx.Exec(ctx, "SELECT id FROM orders WHERE id = $1 FOR UPDATE", order.ID); err != nil {
 					return err
 				}
-				sess, err := q.GetSession(ctx, optionalUUID(current.SessionID))
+				current, err := q.GetOrder(ctx, order.ID)
 				if err != nil {
 					return err
 				}
-				if sess.Status != "open" && sess.Status != "bill_requested" {
-					return errConflict("This table session is no longer active.")
+				if current.Status == "accepted" || current.Status == "preparing" || current.Status == "ready" {
+					updated = current
+					return nil
 				}
-			}
-			updated, err = q.SetOrderStatus(ctx, sqlc.SetOrderStatusParams{ID: order.ID, Status: "accepted"})
-			if err != nil {
-				return err
-			}
-			if err := s.activateOrder(ctx, q, rest, updated, pgtype.UUID{Bytes: user.UserID, Valid: true}); err != nil {
-				return err
-			}
-			return s.emitEvent(ctx, q, &events, rest.ID, "order.accepted", pgtype.UUID{Bytes: order.ID, Valid: true}, order.SessionID, map[string]any{
-				"order_id": order.ID.String(), "reference": stringValue(order.PublicRef), "status": "accepted",
-				"pickup_number": order.PickupNumber, "channel": order.Channel, "session_id": optionalUUIDPtr(order.SessionID),
+				if current.Status != "received" {
+					return errConflict("This order can no longer be accepted (status: " + current.Status + ").")
+				}
+				eventSession := current.SessionID
+				if current.SessionID.Valid {
+					sess, err := q.GetSession(ctx, optionalUUID(current.SessionID))
+					if err != nil {
+						return err
+					}
+					if sess.Status == "merged" && sess.MergedIntoSessionID.Valid {
+						targetID := optionalUUID(sess.MergedIntoSessionID)
+						locked := false
+						for _, id := range sessionIDs {
+							if id == targetID {
+								locked = true
+								break
+							}
+						}
+						if !locked {
+							return layoutChanged
+						}
+						sess, err = q.GetSession(ctx, targetID)
+						if err != nil {
+							return err
+						}
+						eventSession = pgtype.UUID{Bytes: targetID, Valid: true}
+					}
+					if sess.Status != "open" && sess.Status != "bill_requested" {
+						return errConflict("This table session is no longer active.")
+					}
+				}
+				updated, err = q.SetOrderStatus(ctx, sqlc.SetOrderStatusParams{ID: order.ID, Status: "accepted"})
+				if err != nil {
+					return err
+				}
+				if err := s.activateOrder(ctx, q, rest, updated, pgtype.UUID{Bytes: user.UserID, Valid: true}); err != nil {
+					return err
+				}
+				return s.emitEvent(ctx, q, &events, rest.ID, "order.accepted", pgtype.UUID{Bytes: order.ID, Valid: true}, eventSession, map[string]any{
+					"order_id": order.ID.String(), "reference": stringValue(order.PublicRef), "status": "accepted",
+					"pickup_number": order.PickupNumber, "channel": order.Channel, "session_id": optionalUUIDPtr(eventSession),
+				})
 			})
-		})
+			if errors.Is(txErr, layoutChanged) && attempt < 3 {
+				continue
+			}
+			break
+		}
 		if txErr != nil {
+			if errors.Is(txErr, layoutChanged) {
+				return nil, errConflict("The table layout changed while accepting this order. Please refresh and try again.")
+			}
 			var he huma.StatusError
 			if errors.As(txErr, &he) {
 				return nil, txErr

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -69,31 +70,44 @@ type orderDTO struct {
 	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
+type mergedSessionDTO struct {
+	ID         string    `json:"session_id"`
+	TableID    string    `json:"table_id"`
+	TableLabel string    `json:"table_label"`
+	GuestCount int       `json:"guest_count"`
+	Status     string    `json:"status"`
+	OpenedAt   time.Time `json:"opened_at"`
+	OrderCount int       `json:"order_count"`
+}
+
 type sessionDetailDTO struct {
-	ID           string         `json:"id"`
-	RestaurantID string         `json:"restaurant_id"`
-	TableID      string         `json:"table_id"`
-	TableLabel   string         `json:"table_label"`
-	ZoneID       string         `json:"zone_id"`
-	ZoneName     string         `json:"zone_name"`
-	Status       string         `json:"status"`
-	GuestCount   int            `json:"guest_count"`
-	OpenedBy     *string        `json:"opened_by"`
-	OpenedAt     time.Time      `json:"opened_at"`
-	ClosedAt     *time.Time     `json:"closed_at"`
-	Orders       []orderDTO     `json:"orders"`
-	Bill         *billDetailDTO `json:"bill"`
+	ID             string             `json:"id"`
+	RestaurantID   string             `json:"restaurant_id"`
+	TableID        string             `json:"table_id"`
+	TableLabel     string             `json:"table_label"`
+	ZoneID         string             `json:"zone_id"`
+	ZoneName       string             `json:"zone_name"`
+	Status         string             `json:"status"`
+	GuestCount     int                `json:"guest_count"`
+	OpenedBy       *string            `json:"opened_by"`
+	OpenedAt       time.Time          `json:"opened_at"`
+	ClosedAt       *time.Time         `json:"closed_at"`
+	Orders         []orderDTO         `json:"orders"`
+	MergedSessions []mergedSessionDTO `json:"merged_sessions"`
+	Bill           *billDetailDTO     `json:"bill"`
 }
 
 type floorTableDTO struct {
 	tableDTO
-	Status         string     `json:"status"`
-	SessionID      *string    `json:"session_id"`
-	GuestCount     int        `json:"guest_count"`
-	OpenedAt       *time.Time `json:"opened_at"`
-	BillID         *string    `json:"bill_id"`
-	BillTotalCents int64      `json:"bill_total_cents"`
-	BillPaidCents  int64      `json:"bill_paid_cents"`
+	Status               string     `json:"status"`
+	SessionID            *string    `json:"session_id"`
+	GuestCount           int        `json:"guest_count"`
+	OpenedAt             *time.Time `json:"opened_at"`
+	BillID               *string    `json:"bill_id"`
+	BillTotalCents       int64      `json:"bill_total_cents"`
+	BillPaidCents        int64      `json:"bill_paid_cents"`
+	MergedIntoSessionID  *string    `json:"merged_into_session_id"`
+	MergedIntoTableLabel string     `json:"merged_into_table_label"`
 }
 
 type floorZoneDTO struct {
@@ -194,6 +208,14 @@ func (s *server) orderDTOFor(ctx context.Context, q *sqlc.Queries, order sqlc.Or
 	var billErr error
 	if order.SessionID.Valid {
 		bill, billErr = q.GetOpenBillBySession(ctx, order.SessionID)
+		if errors.Is(billErr, pgx.ErrNoRows) {
+			if sess, err := q.GetSession(ctx, uuid.UUID(order.SessionID.Bytes)); err == nil && sess.MergedIntoSessionID.Valid {
+				bill, billErr = q.GetOpenBillBySession(ctx, sess.MergedIntoSessionID)
+			}
+		}
+		if errors.Is(billErr, pgx.ErrNoRows) {
+			bill, billErr = q.GetBillContainingOrder(ctx, pgtype.UUID{Bytes: order.ID, Valid: true})
+		}
 	} else {
 		bill, billErr = q.GetOpenBillByOrder(ctx, pgtype.UUID{Bytes: order.ID, Valid: true})
 	}
@@ -213,23 +235,39 @@ func (s *server) sessionDetail(ctx context.Context, q *sqlc.Queries, session sql
 	if err != nil {
 		return sessionDetailDTO{}, err
 	}
-	orders, err := q.ListOrdersBySession(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
+	orders, err := q.ListOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
+	if err != nil {
+		return sessionDetailDTO{}, err
+	}
+	merged, err := q.ListMergedSessionsByTarget(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
 	if err != nil {
 		return sessionDetailDTO{}, err
 	}
 	detail := sessionDetailDTO{
-		ID:           session.ID.String(),
-		RestaurantID: session.RestaurantID.String(),
-		TableID:      session.TableID.String(),
-		TableLabel:   table.Label,
-		ZoneID:       table.ZoneID.String(),
-		ZoneName:     zone.Name,
-		Status:       session.Status,
-		GuestCount:   int(session.GuestCount),
-		OpenedBy:     optionalUUIDPtr(session.OpenedBy),
-		OpenedAt:     session.OpenedAt,
-		ClosedAt:     optionalTime(session.ClosedAt),
-		Orders:       make([]orderDTO, 0, len(orders)),
+		ID:             session.ID.String(),
+		RestaurantID:   session.RestaurantID.String(),
+		TableID:        session.TableID.String(),
+		TableLabel:     table.Label,
+		ZoneID:         table.ZoneID.String(),
+		ZoneName:       zone.Name,
+		Status:         session.Status,
+		GuestCount:     int(session.GuestCount),
+		OpenedBy:       optionalUUIDPtr(session.OpenedBy),
+		OpenedAt:       session.OpenedAt,
+		ClosedAt:       optionalTime(session.ClosedAt),
+		Orders:         make([]orderDTO, 0, len(orders)),
+		MergedSessions: make([]mergedSessionDTO, 0, len(merged)),
+	}
+	for _, m := range merged {
+		detail.MergedSessions = append(detail.MergedSessions, mergedSessionDTO{
+			ID:         m.ID.String(),
+			TableID:    m.TableID.String(),
+			TableLabel: m.TableLabel,
+			GuestCount: int(m.GuestCount),
+			Status:     m.Status,
+			OpenedAt:   m.OpenedAt,
+			OrderCount: int(m.OrderCount),
+		})
 	}
 	for _, o := range orders {
 		dto, err := s.orderDTOFor(ctx, q, o)
@@ -354,7 +392,9 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 	}
 	loc := restaurantLocation(rest)
 	now := time.Now()
-	out := make([]pricedItem, 0, len(inputs))
+	productIDs := make([]uuid.UUID, len(inputs))
+	uniqueIDs := make([]uuid.UUID, 0, len(inputs))
+	seenIDs := make(map[uuid.UUID]struct{}, len(inputs))
 	for idx, in := range inputs {
 		label := fmt.Sprintf("items[%d]", idx)
 		productID, err := parseUUID(in.ProductID, label+".product_id")
@@ -364,14 +404,36 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 		if in.Quantity < 1 || in.Quantity > 99 {
 			return nil, errUnprocessable(label + ".quantity must be between 1 and 99")
 		}
-		notes := trimmed(in.Notes)
-		if len([]rune(notes)) > 500 {
+		if len([]rune(trimmed(in.Notes))) > 500 {
 			return nil, errUnprocessable(label + ".notes must be 500 characters or fewer")
 		}
-		liveProduct, err := q.GetProductForUpdate(ctx, productID)
+		productIDs[idx] = productID
+		if _, ok := seenIDs[productID]; !ok {
+			seenIDs[productID] = struct{}{}
+			uniqueIDs = append(uniqueIDs, productID)
+		}
+	}
+	// Lock product rows in a stable order so concurrent multi-item orders cannot deadlock.
+	sort.Slice(uniqueIDs, func(i, j int) bool { return uniqueIDs[i].String() < uniqueIDs[j].String() })
+	prelocked := make(map[uuid.UUID]sqlc.Product, len(uniqueIDs))
+	lockErrs := make(map[uuid.UUID]error)
+	for _, id := range uniqueIDs {
+		p, err := q.GetProductForUpdate(ctx, id)
 		if err != nil {
+			lockErrs[id] = err
+		} else {
+			prelocked[id] = p
+		}
+	}
+	out := make([]pricedItem, 0, len(inputs))
+	for idx, in := range inputs {
+		label := fmt.Sprintf("items[%d]", idx)
+		productID := productIDs[idx]
+		notes := trimmed(in.Notes)
+		if _, failed := lockErrs[productID]; failed {
 			return nil, errUnprocessable(label + ": product not found")
 		}
+		liveProduct := prelocked[productID]
 		menu, err := q.GetMenu(ctx, liveProduct.MenuID)
 		if err != nil || menu.RestaurantID != restID {
 			return nil, errUnprocessable(label + ": product does not belong to this restaurant")
@@ -540,8 +602,8 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 		if session.RestaurantID != restID {
 			return orderDTO{}, nil, errNotFound("session not found")
 		}
-		if session.Status != "open" {
-			return orderDTO{}, nil, errConflict("This table session is not open for new orders.")
+		if session.Status != "open" && session.Status != "bill_requested" {
+			return orderDTO{}, nil, errConflict("This table session is no longer open for new orders.")
 		}
 	}
 	rest, err := s.q.GetRestaurant(ctx, restID)
@@ -556,41 +618,37 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 	var events []pendingEvent
 	txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
 		// Serialize duplicate submissions arriving concurrently.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", submissionID.String()); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", "order:"+submissionID.String()); err != nil {
 			return err
 		}
 		if existing, err := q.GetOrderBySubmissionID(ctx, submissionID); err == nil {
+			if existing.RestaurantID != restID {
+				return errConflict("submission_id was already used for another restaurant.")
+			}
 			created = existing
 			return nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		priced, err := resolveOrderItems(ctx, q, restID, orderType, body.Items)
-		if err != nil {
-			return err
-		}
-		round := int32(1)
-		var tableID pgtype.UUID
-		var sessionUUID pgtype.UUID
-		tableLabel := ""
+		var currentSession sqlc.TableSession
 		var pickup *int32
 		if orderType == "dine_in" {
-			// Lock the session row so concurrent rounds are numbered uniquely.
+			// Lock and re-read the session before touching products (global lock order: sessions -> products).
 			if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE", session.ID); err != nil {
 				return err
 			}
-			count, err := q.CountOrdersBySession(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
+			currentSession, err = q.GetSession(ctx, session.ID)
 			if err != nil {
 				return err
 			}
-			round = int32(count) + 1
-			tableID = pgtype.UUID{Bytes: session.TableID, Valid: true}
-			sessionUUID = pgtype.UUID{Bytes: session.ID, Valid: true}
-			table, err := q.GetDiningTable(ctx, session.TableID)
-			if err != nil {
-				return err
+			if currentSession.Status != "open" && currentSession.Status != "bill_requested" {
+				return errConflict("This table session is no longer open for new orders.")
 			}
-			tableLabel = table.Label
+			if currentSession.Status == "bill_requested" {
+				if _, err := q.UpdateSessionStatus(ctx, sqlc.UpdateSessionStatusParams{ID: currentSession.ID, Status: "open"}); err != nil {
+					return err
+				}
+			}
 		} else {
 			if _, err := tx.Exec(ctx, "SELECT id FROM restaurants WHERE id = $1 FOR UPDATE", restID); err != nil {
 				return err
@@ -600,6 +658,28 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 				return err
 			}
 			pickup = &next
+		}
+		priced, err := resolveOrderItems(ctx, q, restID, orderType, body.Items)
+		if err != nil {
+			return err
+		}
+		round := int32(1)
+		var tableID pgtype.UUID
+		var sessionUUID pgtype.UUID
+		tableLabel := ""
+		if orderType == "dine_in" {
+			count, err := q.CountOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: currentSession.ID, Valid: true})
+			if err != nil {
+				return err
+			}
+			round = int32(count) + 1
+			tableID = pgtype.UUID{Bytes: currentSession.TableID, Valid: true}
+			sessionUUID = pgtype.UUID{Bytes: currentSession.ID, Valid: true}
+			table, err := q.GetDiningTable(ctx, currentSession.TableID)
+			if err != nil {
+				return err
+			}
+			tableLabel = table.Label
 		}
 		order, err := q.CreateOrder(ctx, sqlc.CreateOrderParams{
 			RestaurantID: restID,
@@ -828,10 +908,13 @@ func (s *server) registerOrders(h huma.API) {
 		OperationID: "cancelOrderItem",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/order-items/{itemId}/cancel",
-		Summary:     "Cancel an order item before the bill is paid, updating KDS and bill",
+		Summary:     "Cancel a sent order item within 3 minutes using an administrator PIN",
 		Tags:        []string{"orders"},
 	}, func(ctx context.Context, input *struct {
 		ItemID string `path:"itemId"`
+		Body   struct {
+			PIN string `json:"pin,omitempty"`
+		}
 	}) (*struct{ Body orderItemDTO }, error) {
 		user, err := s.requireAuth(ctx)
 		if err != nil {
@@ -862,6 +945,24 @@ func (s *server) registerOrders(h huma.API) {
 			}
 			return &struct{ Body orderItemDTO }{Body: itemDTO(item, mine)}, nil
 		}
+		if time.Now().After(order.CreatedAt.Add(3 * time.Minute)) {
+			return nil, errConflict("The 3-minute window to cancel an order item sent to the kitchen/bar has expired.")
+		}
+		pin := strings.TrimSpace(input.Body.PIN)
+		if pin == "" {
+			return nil, errForbidden("Administrator PIN is required to cancel a sent order item.")
+		}
+		rest, err := s.q.GetRestaurant(ctx, order.RestaurantID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		validPIN, err := s.verifyRestaurantAdminPIN(ctx, &rest, pin)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		if !validPIN {
+			return nil, errForbidden("Invalid administrator PIN.")
+		}
 		var events []pendingEvent
 		var updated sqlc.OrderItem
 		var mods []sqlc.OrderItemModifier
@@ -869,51 +970,78 @@ func (s *server) registerOrders(h huma.API) {
 			if _, err := tx.Exec(ctx, "SELECT id FROM orders WHERE id = $1 FOR UPDATE", order.ID); err != nil {
 				return err
 			}
-			var bill sqlc.Bill
-			var billErr error
-			if order.SessionID.Valid {
-				bill, billErr = q.GetBillBySession(ctx, order.SessionID)
-			} else {
-				bill, billErr = q.GetBillByOrder(ctx, pgtype.UUID{Bytes: order.ID, Valid: true})
-			}
-			if billErr == nil {
-				payments, err := q.ListPaymentsByBill(ctx, bill.ID)
-				if err != nil {
-					return err
-				}
-				if len(payments) > 0 {
-					return errConflict("Items cannot be cancelled after a payment has been recorded.")
-				}
-			} else if !errors.Is(billErr, pgx.ErrNoRows) {
-				return billErr
-			}
-			updated, err = q.CancelOrderItem(ctx, item.ID)
-			if err != nil {
+			if _, err := tx.Exec(ctx, "SELECT id FROM order_items WHERE id = $1 FOR UPDATE", item.ID); err != nil {
 				return err
 			}
-			if billErr == nil {
-				if err := q.DeleteBillItemByOrderItem(ctx, pgtype.UUID{Bytes: item.ID, Valid: true}); err != nil {
-					return err
-				}
-				if _, err := s.recomputeBill(ctx, q, bill.ID); err != nil {
-					return err
-				}
+			currentItem, err := q.GetOrderItem(ctx, item.ID)
+			if err != nil {
+				return err
 			}
 			allMods, err := q.ListOrderItemModifiersByOrder(ctx, order.ID)
 			if err != nil {
 				return err
 			}
 			for _, m := range allMods {
-				if m.OrderItemID == item.ID {
+				if m.OrderItemID == currentItem.ID {
 					mods = append(mods, m)
+				}
+			}
+			if currentItem.Status == "cancelled" {
+				updated = currentItem
+				return nil
+			}
+			var bill sqlc.Bill
+			hasBill := false
+			bill, billErr := q.GetBillByOrderItem(ctx, pgtype.UUID{Bytes: currentItem.ID, Valid: true})
+			if errors.Is(billErr, pgx.ErrNoRows) {
+				if order.SessionID.Valid {
+					bill, billErr = q.GetBillBySession(ctx, order.SessionID)
+					if errors.Is(billErr, pgx.ErrNoRows) {
+						if sess, err := q.GetSession(ctx, uuid.UUID(order.SessionID.Bytes)); err == nil && sess.MergedIntoSessionID.Valid {
+							bill, billErr = q.GetOpenBillBySession(ctx, sess.MergedIntoSessionID)
+						}
+					}
+				} else {
+					bill, billErr = q.GetBillByOrder(ctx, pgtype.UUID{Bytes: order.ID, Valid: true})
+				}
+			}
+			if billErr == nil {
+				bill, err = q.GetBillForUpdate(ctx, bill.ID)
+				if err != nil {
+					return err
+				}
+				if bill.Status != "open" {
+					return errConflict("Items on a closed bill cannot be cancelled.")
+				}
+				payments, err := q.ListPaymentsByBill(ctx, bill.ID)
+				if err != nil {
+					return err
+				}
+				if len(payments) > 0 || bill.PaidCents > 0 {
+					return errConflict("Items cannot be cancelled after a payment has been recorded.")
+				}
+				hasBill = true
+			} else if !errors.Is(billErr, pgx.ErrNoRows) {
+				return billErr
+			}
+			updated, err = q.CancelOrderItem(ctx, currentItem.ID)
+			if err != nil {
+				return err
+			}
+			if hasBill {
+				if err := q.DeleteBillItemByOrderItem(ctx, pgtype.UUID{Bytes: currentItem.ID, Valid: true}); err != nil {
+					return err
+				}
+				if _, err := s.recomputeBill(ctx, q, bill.ID); err != nil {
+					return err
 				}
 			}
 			ticketStatus := ""
 			changedWhilePreparing := false
-			ticket, ticketErr := q.GetTicketByOrderStation(ctx, sqlc.GetTicketByOrderStationParams{OrderID: order.ID, Station: item.Station})
+			ticket, ticketErr := q.GetTicketByOrderStation(ctx, sqlc.GetTicketByOrderStationParams{OrderID: order.ID, Station: currentItem.Station})
 			if ticketErr == nil && ticket.Status != "cancelled" {
 				changedWhilePreparing = ticket.Status == "preparing" || ticket.Status == "ready"
-				active, err := q.CountTicketItemsActive(ctx, sqlc.CountTicketItemsActiveParams{OrderID: order.ID, Station: item.Station})
+				active, err := q.CountTicketItemsActive(ctx, sqlc.CountTicketItemsActiveParams{OrderID: order.ID, Station: currentItem.Station})
 				if err != nil {
 					return err
 				}
@@ -924,7 +1052,7 @@ func (s *server) registerOrders(h huma.API) {
 					}
 					ticketStatus = t.Status
 				} else {
-					notReady, err := q.CountTicketItemsNotReady(ctx, sqlc.CountTicketItemsNotReadyParams{OrderID: order.ID, Station: item.Station})
+					notReady, err := q.CountTicketItemsNotReady(ctx, sqlc.CountTicketItemsNotReadyParams{OrderID: order.ID, Station: currentItem.Station})
 					if err != nil {
 						return err
 					}
@@ -941,9 +1069,9 @@ func (s *server) registerOrders(h huma.API) {
 			}
 			return s.emitEvent(ctx, q, &events, order.RestaurantID, "order.item_cancelled", pgtype.UUID{Bytes: order.ID, Valid: true}, order.SessionID, map[string]any{
 				"order_id":                order.ID.String(),
-				"item_id":                 item.ID.String(),
-				"station":                 item.Station,
-				"name_pt":                 item.ProductNamePt,
+				"item_id":                 currentItem.ID.String(),
+				"station":                 currentItem.Station,
+				"name_pt":                 currentItem.ProductNamePt,
 				"ticket_status":           ticketStatus,
 				"changed_while_preparing": changedWhilePreparing,
 			})
@@ -995,6 +1123,14 @@ func (s *server) registerOrders(h huma.API) {
 		for _, sess := range sessions {
 			sessionByTable[sess.TableID] = sess
 		}
+		mergedSessions, err := s.q.ListMergedSessionsByRestaurant(ctx, restID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		mergedByTable := map[uuid.UUID]sqlc.ListMergedSessionsByRestaurantRow{}
+		for _, merged := range mergedSessions {
+			mergedByTable[merged.TableID] = merged
+		}
 		tablesByZone := map[uuid.UUID][]floorTableDTO{}
 		for _, t := range tables {
 			ft := floorTableDTO{tableDTO: s.toTableDTO(ctx, s.q, t), Status: "free"}
@@ -1016,6 +1152,11 @@ func (s *server) registerOrders(h huma.API) {
 					ft.BillTotalCents = bill.TotalCents
 					ft.BillPaidCents = bill.PaidCents
 				}
+			} else if merged, ok := mergedByTable[t.ID]; ok {
+				ft.Status = "merged"
+				ft.MergedIntoSessionID = optionalUUIDPtr(merged.MergedIntoSessionID)
+				ft.MergedIntoTableLabel = merged.MergedIntoTableLabel
+				ft.GuestCount = int(merged.GuestCount)
 			}
 			tablesByZone[t.ZoneID] = append(tablesByZone[t.ZoneID], ft)
 		}
@@ -1069,7 +1210,10 @@ func (s *server) registerOrders(h huma.API) {
 		}
 		guests := input.Body.GuestCount
 		if guests == 0 {
-			guests = 1
+			guests = int(table.Capacity)
+			if guests < 1 {
+				guests = 1
+			}
 		}
 		if guests < 1 || guests > 200 {
 			return nil, errUnprocessable("guest_count must be between 1 and 200")
@@ -1082,6 +1226,11 @@ func (s *server) registerOrders(h huma.API) {
 			}
 			if existing, err := q.GetActiveSessionByTable(ctx, tableID); err == nil {
 				return errConflict("Table already has an open session (" + existing.ID.String() + ").")
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if _, err := q.GetMergedSessionByTable(ctx, tableID); err == nil {
+				return errConflict("This table is merged into another table. Separate the tables before opening a new session.")
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
@@ -1161,15 +1310,33 @@ func (s *server) registerOrders(h huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if session.Status != "open" && session.Status != "bill_requested" {
-			return nil, errConflict("This session is no longer active.")
-		}
 		if input.Body.GuestCount < 1 || input.Body.GuestCount > 200 {
 			return nil, errUnprocessable("guest_count must be between 1 and 200")
 		}
-		updated, err := s.q.UpdateSessionGuests(ctx, sqlc.UpdateSessionGuestsParams{ID: session.ID, GuestCount: int32(input.Body.GuestCount)})
-		if err != nil {
-			return nil, mapDBError(err, "session not found")
+		var updated sqlc.TableSession
+		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE", session.ID); err != nil {
+				return err
+			}
+			current, err := q.GetSession(ctx, session.ID)
+			if err != nil {
+				return mapDBError(err, "session not found")
+			}
+			if current.Status != "open" && current.Status != "bill_requested" {
+				return errConflict("This session is no longer active.")
+			}
+			updated, err = q.UpdateSessionGuests(ctx, sqlc.UpdateSessionGuestsParams{ID: current.ID, GuestCount: int32(input.Body.GuestCount)})
+			if err != nil {
+				return mapDBError(err, "session not found")
+			}
+			return nil
+		})
+		if txErr != nil {
+			var he huma.StatusError
+			if errors.As(txErr, &he) {
+				return nil, txErr
+			}
+			return nil, mapDBError(txErr, "")
 		}
 		detail, err := s.sessionDetail(ctx, s.q, updated)
 		if err != nil {
@@ -1225,7 +1392,17 @@ func (s *server) registerOrders(h huma.API) {
 		var updated sqlc.TableSession
 		var events []pendingEvent
 		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
-			if _, err := tx.Exec(ctx, "SELECT id FROM dining_tables WHERE id = ANY($1) ORDER BY id FOR UPDATE", []uuid.UUID{session.TableID, targetID}); err != nil {
+			if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE", session.ID); err != nil {
+				return err
+			}
+			current, err := q.GetSession(ctx, session.ID)
+			if err != nil {
+				return err
+			}
+			if current.Status != "open" && current.Status != "bill_requested" {
+				return errConflict("This session is no longer active.")
+			}
+			if _, err := tx.Exec(ctx, "SELECT id FROM dining_tables WHERE id = ANY($1) ORDER BY id FOR UPDATE", []uuid.UUID{current.TableID, targetID}); err != nil {
 				return err
 			}
 			if existing, err := q.GetActiveSessionByTable(ctx, targetID); err == nil {
@@ -1235,7 +1412,14 @@ func (s *server) registerOrders(h huma.API) {
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
-			var err error
+			if merged, err := q.GetMergedSessionByTable(ctx, targetID); err == nil {
+				if merged.MergedIntoSessionID.Valid && optionalUUID(merged.MergedIntoSessionID) == session.ID {
+					return errConflict("The target table is merged into this session.")
+				}
+				return errConflict("The target table is merged into another table.")
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 			updated, err = q.UpdateSessionTable(ctx, sqlc.UpdateSessionTableParams{ID: session.ID, TableID: targetID})
 			if err != nil {
 				return err
@@ -1270,7 +1454,7 @@ func (s *server) registerOrders(h huma.API) {
 		OperationID: "mergeSession",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/sessions/{sessionId}/merge",
-		Summary:     "Merge another open session into this one",
+		Summary:     "Merge another open session into this one without modifying existing orders",
 		Tags:        []string{"tables"},
 	}, func(ctx context.Context, input *struct {
 		SessionID string `path:"sessionId"`
@@ -1317,17 +1501,60 @@ func (s *server) registerOrders(h huma.API) {
 			if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = ANY($1) ORDER BY id FOR UPDATE", []uuid.UUID{target.ID, source.ID}); err != nil {
 				return err
 			}
-			tSessionUUID := pgtype.UUID{Bytes: target.ID, Valid: true}
-			sSessionUUID := pgtype.UUID{Bytes: source.ID, Valid: true}
-			targetBill, tErr := q.GetOpenBillBySession(ctx, tSessionUUID)
-			sourceBill, sErr := q.GetOpenBillBySession(ctx, sSessionUUID)
+			currentTarget, err := q.GetSession(ctx, target.ID)
+			if err != nil {
+				return err
+			}
+			currentSource, err := q.GetSession(ctx, source.ID)
+			if err != nil {
+				return err
+			}
+			if (currentTarget.Status != "open" && currentTarget.Status != "bill_requested") || (currentSource.Status != "open" && currentSource.Status != "bill_requested") {
+				return errConflict("Both sessions must be active to merge.")
+			}
+			// Synchronize with item cancellation on any order in either bill.
+			if _, err := tx.Exec(ctx, "SELECT o.id FROM orders o JOIN table_sessions s ON s.id = o.session_id WHERE s.id = ANY($1) OR s.merged_into_session_id = ANY($1) ORDER BY o.id FOR UPDATE OF o", []uuid.UUID{currentTarget.ID, currentSource.ID}); err != nil {
+				return err
+			}
+			tSessionUUID := pgtype.UUID{Bytes: currentTarget.ID, Valid: true}
+			sSessionUUID := pgtype.UUID{Bytes: currentSource.ID, Valid: true}
+			tBillRow, tErr := q.GetOpenBillBySession(ctx, tSessionUUID)
 			if tErr != nil && !errors.Is(tErr, pgx.ErrNoRows) {
 				return tErr
 			}
+			sBillRow, sErr := q.GetOpenBillBySession(ctx, sSessionUUID)
 			if sErr != nil && !errors.Is(sErr, pgx.ErrNoRows) {
 				return sErr
 			}
-			if sErr == nil {
+			var targetBill sqlc.Bill
+			hasTargetBill := tErr == nil
+			if hasTargetBill {
+				targetBill, err = q.GetBillForUpdate(ctx, tBillRow.ID)
+				if err != nil {
+					return err
+				}
+				payments, err := q.ListPaymentsByBill(ctx, targetBill.ID)
+				if err != nil {
+					return err
+				}
+				if len(payments) > 0 || targetBill.PaidCents > 0 {
+					return errConflict("Sessions with recorded payments cannot be merged.")
+				}
+				discounts, err := q.ListBillDiscountsByBill(ctx, targetBill.ID)
+				if err != nil {
+					return err
+				}
+				if len(discounts) > 0 {
+					return errConflict("Remove bill discounts before merging tables.")
+				}
+			}
+			var sourceBill sqlc.Bill
+			hasSourceBill := sErr == nil
+			if hasSourceBill {
+				sourceBill, err = q.GetBillForUpdate(ctx, sBillRow.ID)
+				if err != nil {
+					return err
+				}
 				payments, err := q.ListPaymentsByBill(ctx, sourceBill.ID)
 				if err != nil {
 					return err
@@ -1335,52 +1562,264 @@ func (s *server) registerOrders(h huma.API) {
 				if len(payments) > 0 || sourceBill.PaidCents > 0 {
 					return errConflict("Sessions with recorded payments cannot be merged.")
 				}
+				discounts, err := q.ListBillDiscountsByBill(ctx, sourceBill.ID)
+				if err != nil {
+					return err
+				}
+				if len(discounts) > 0 {
+					return errConflict("Remove bill discounts before merging tables.")
+				}
 			}
-			if errors.Is(tErr, pgx.ErrNoRows) {
-				var err error
+			if !hasTargetBill {
 				targetBill, err = q.CreateBill(ctx, sqlc.CreateBillParams{
-					RestaurantID: target.RestaurantID, SessionID: tSessionUUID, Type: "dine_in",
+					RestaurantID: currentTarget.RestaurantID, SessionID: tSessionUUID, Type: "dine_in",
 				})
 				if err != nil {
 					return err
 				}
 			}
-			if _, err := tx.Exec(ctx, "UPDATE orders SET session_id = $1, table_id = $2 WHERE session_id = $3", target.ID, target.TableID, source.ID); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE table_sessions SET merged_into_session_id = $1, updated_at = now() WHERE merged_into_session_id = $2", currentTarget.ID, currentSource.ID); err != nil {
 				return err
 			}
-			if sErr == nil {
+			if hasSourceBill {
 				if _, err := tx.Exec(ctx, "UPDATE bill_items SET bill_id = $1 WHERE bill_id = $2", targetBill.ID, sourceBill.ID); err != nil {
-					return err
-				}
-				if _, err := tx.Exec(ctx, "UPDATE bill_discounts SET bill_id = $1 WHERE bill_id = $2", targetBill.ID, sourceBill.ID); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, "DELETE FROM bills WHERE id = $1", sourceBill.ID); err != nil {
 					return err
 				}
 			}
-			if _, err := q.MarkSessionMerged(ctx, sqlc.MarkSessionMergedParams{ID: source.ID, MergedIntoSessionID: tSessionUUID}); err != nil {
+			if _, err := q.MarkSessionMerged(ctx, sqlc.MarkSessionMergedParams{ID: currentSource.ID, MergedIntoSessionID: tSessionUUID}); err != nil {
 				return err
 			}
-			if source.Status == "bill_requested" && target.Status == "open" {
-				if _, err := q.UpdateSessionStatus(ctx, sqlc.UpdateSessionStatusParams{ID: target.ID, Status: "bill_requested"}); err != nil {
+			if currentSource.Status == "bill_requested" && currentTarget.Status == "open" {
+				if _, err := q.UpdateSessionStatus(ctx, sqlc.UpdateSessionStatusParams{ID: currentTarget.ID, Status: "bill_requested"}); err != nil {
 					return err
 				}
 			}
 			if _, err := s.recomputeBill(ctx, q, targetBill.ID); err != nil {
 				return err
 			}
-			updated, err = q.GetSession(ctx, target.ID)
+			updated, err = q.GetSession(ctx, currentTarget.ID)
 			if err != nil {
 				return err
 			}
-			return s.emitEvent(ctx, q, &events, target.RestaurantID, "sessions.merged", pgtype.UUID{}, tSessionUUID, map[string]any{
-				"target_session_id": target.ID.String(),
-				"source_session_id": source.ID.String(),
+			return s.emitEvent(ctx, q, &events, currentTarget.RestaurantID, "sessions.merged", pgtype.UUID{}, tSessionUUID, map[string]any{
+				"target_session_id": currentTarget.ID.String(),
+				"source_session_id": currentSource.ID.String(),
 				"target_table_id":   targetTable.ID.String(),
 				"target_label":      targetTable.Label,
 				"source_table_id":   sourceTable.ID.String(),
 				"source_label":      sourceTable.Label,
+			})
+		})
+		if txErr != nil {
+			var he huma.StatusError
+			if errors.As(txErr, &he) {
+				return nil, txErr
+			}
+			return nil, mapDBError(txErr, "")
+		}
+		s.publishEvents(events)
+		detail, err := s.sessionDetail(ctx, s.q, updated)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		return &struct{ Body sessionDetailDTO }{Body: detail}, nil
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "separateSession",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/sessions/{sessionId}/separate",
+		Summary:     "Separate a merged table back into its own session, moving selected bill items without modifying existing orders",
+		Tags:        []string{"tables"},
+	}, func(ctx context.Context, input *struct {
+		SessionID string `path:"sessionId"`
+		Body      struct {
+			SourceSessionID string    `json:"source_session_id"`
+			BillItemIDs     *[]string `json:"bill_item_ids,omitempty"`
+		}
+	}) (*struct{ Body sessionDetailDTO }, error) {
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		target, err := s.loadSessionForUser(ctx, user, input.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if target.Status != "open" && target.Status != "bill_requested" {
+			return nil, errConflict("This session is no longer active.")
+		}
+		sourceID, err := parseUUID(input.Body.SourceSessionID, "source_session_id")
+		if err != nil {
+			return nil, err
+		}
+		source, err := s.q.GetSession(ctx, sourceID)
+		if err != nil {
+			return nil, mapDBError(err, "source session not found")
+		}
+		if source.RestaurantID != target.RestaurantID {
+			return nil, errNotFound("source session not found")
+		}
+		if source.Status != "merged" || !source.MergedIntoSessionID.Valid || uuid.UUID(source.MergedIntoSessionID.Bytes) != target.ID {
+			return nil, errConflict("This table is not merged into the current session.")
+		}
+		targetTable, err := s.q.GetDiningTable(ctx, target.TableID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		sourceTable, err := s.q.GetDiningTable(ctx, source.TableID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		explicitSelection := input.Body.BillItemIDs != nil
+		var selectedBillItemIDs []uuid.UUID
+		if explicitSelection {
+			seen := make(map[uuid.UUID]struct{}, len(*input.Body.BillItemIDs))
+			for _, raw := range *input.Body.BillItemIDs {
+				id, err := parseUUID(raw, "bill_item_ids")
+				if err != nil {
+					return nil, err
+				}
+				if _, ok := seen[id]; ok {
+					continue
+				}
+				seen[id] = struct{}{}
+				selectedBillItemIDs = append(selectedBillItemIDs, id)
+			}
+		}
+		var updated sqlc.TableSession
+		var events []pendingEvent
+		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = ANY($1) ORDER BY id FOR UPDATE", []uuid.UUID{target.ID, source.ID}); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "SELECT id FROM dining_tables WHERE id = ANY($1) ORDER BY id FOR UPDATE", []uuid.UUID{target.TableID, source.TableID}); err != nil {
+				return err
+			}
+			currentTarget, err := q.GetSession(ctx, target.ID)
+			if err != nil {
+				return err
+			}
+			currentSource, err := q.GetSession(ctx, source.ID)
+			if err != nil {
+				return err
+			}
+			if currentTarget.Status != "open" && currentTarget.Status != "bill_requested" {
+				return errConflict("This session is no longer active.")
+			}
+			if currentSource.Status != "merged" || !currentSource.MergedIntoSessionID.Valid || uuid.UUID(currentSource.MergedIntoSessionID.Bytes) != currentTarget.ID {
+				return errConflict("This table is not merged into the current session.")
+			}
+			if existing, err := q.GetActiveSessionByTable(ctx, currentSource.TableID); err == nil && existing.ID != currentSource.ID {
+				return errConflict("The table " + sourceTable.Label + " already has an open session.")
+			} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			// Synchronize with item cancellation on any order in the combined bill.
+			if _, err := tx.Exec(ctx, "SELECT o.id FROM orders o JOIN table_sessions s ON s.id = o.session_id WHERE s.id = ANY($1) OR s.merged_into_session_id = ANY($1) ORDER BY o.id FOR UPDATE OF o", []uuid.UUID{currentTarget.ID, currentSource.ID}); err != nil {
+				return err
+			}
+			tSessionUUID := pgtype.UUID{Bytes: currentTarget.ID, Valid: true}
+			sSessionUUID := pgtype.UUID{Bytes: currentSource.ID, Valid: true}
+			tBillRow, tErr := q.GetOpenBillBySession(ctx, tSessionUUID)
+			if tErr != nil && !errors.Is(tErr, pgx.ErrNoRows) {
+				return tErr
+			}
+			var targetBill sqlc.Bill
+			hasTargetBill := tErr == nil
+			if hasTargetBill {
+				targetBill, err = q.GetBillForUpdate(ctx, tBillRow.ID)
+				if err != nil {
+					return err
+				}
+				payments, err := q.ListPaymentsByBill(ctx, targetBill.ID)
+				if err != nil {
+					return err
+				}
+				if len(payments) > 0 || targetBill.PaidCents > 0 {
+					return errConflict("Sessions with recorded payments cannot be separated.")
+				}
+			}
+			var movedCount int64
+			if explicitSelection && len(selectedBillItemIDs) > 0 {
+				if !hasTargetBill {
+					return errConflict("The selected items are no longer on the current bill. Refresh and try again.")
+				}
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM bill_items WHERE bill_id = $1 AND id = ANY($2)", targetBill.ID, selectedBillItemIDs).Scan(&movedCount); err != nil {
+					return err
+				}
+				if movedCount != int64(len(selectedBillItemIDs)) {
+					return errConflict("The selected items are no longer on the current bill. Refresh and try again.")
+				}
+			} else if !explicitSelection && hasTargetBill {
+				if err := tx.QueryRow(ctx, "SELECT count(*) FROM bill_items bi JOIN orders o ON o.id = bi.order_id WHERE bi.bill_id = $1 AND o.session_id = $2", targetBill.ID, currentSource.ID).Scan(&movedCount); err != nil {
+					return err
+				}
+			}
+			var sourceBill sqlc.Bill
+			if movedCount > 0 {
+				discounts, err := q.ListBillDiscountsByBill(ctx, targetBill.ID)
+				if err != nil {
+					return err
+				}
+				if len(discounts) > 0 {
+					return errConflict("Remove bill discounts before separating tables.")
+				}
+				sourceBillRow, sErr := q.GetOpenBillBySession(ctx, sSessionUUID)
+				if errors.Is(sErr, pgx.ErrNoRows) {
+					sourceBill, err = q.CreateBill(ctx, sqlc.CreateBillParams{RestaurantID: currentTarget.RestaurantID, SessionID: sSessionUUID, Type: "dine_in"})
+				} else if sErr != nil {
+					return sErr
+				} else {
+					sourceBill, err = q.GetBillForUpdate(ctx, sourceBillRow.ID)
+					if err != nil {
+						return err
+					}
+					payments, err := q.ListPaymentsByBill(ctx, sourceBill.ID)
+					if err != nil {
+						return err
+					}
+					if len(payments) > 0 || sourceBill.PaidCents > 0 {
+						return errConflict("Sessions with recorded payments cannot be separated.")
+					}
+				}
+				if err != nil {
+					return err
+				}
+				if explicitSelection {
+					if _, err := tx.Exec(ctx, "UPDATE bill_items SET bill_id = $1 WHERE bill_id = $2 AND id = ANY($3)", sourceBill.ID, targetBill.ID, selectedBillItemIDs); err != nil {
+						return err
+					}
+				} else if _, err := tx.Exec(ctx, "UPDATE bill_items SET bill_id = $1 WHERE bill_id = $2 AND order_id IN (SELECT id FROM orders WHERE session_id = $3)", sourceBill.ID, targetBill.ID, currentSource.ID); err != nil {
+					return err
+				}
+			}
+			if _, err := q.ReactivateMergedSession(ctx, sqlc.ReactivateMergedSessionParams{ID: currentSource.ID, Status: currentTarget.Status}); err != nil {
+				return err
+			}
+			if movedCount > 0 {
+				if _, err := s.recomputeBill(ctx, q, sourceBill.ID); err != nil {
+					return err
+				}
+				if _, err := s.recomputeBill(ctx, q, targetBill.ID); err != nil {
+					return err
+				}
+			}
+			updated, err = q.GetSession(ctx, currentTarget.ID)
+			if err != nil {
+				return err
+			}
+			return s.emitEvent(ctx, q, &events, currentTarget.RestaurantID, "sessions.separated", pgtype.UUID{}, tSessionUUID, map[string]any{
+				"target_session_id": currentTarget.ID.String(),
+				"source_session_id": currentSource.ID.String(),
+				"target_table_id":   targetTable.ID.String(),
+				"target_label":      targetTable.Label,
+				"source_table_id":   sourceTable.ID.String(),
+				"source_label":      sourceTable.Label,
+				"moved_item_count":  movedCount,
 			})
 		})
 		if txErr != nil {
@@ -1424,10 +1863,17 @@ func (s *server) registerOrders(h huma.API) {
 			if _, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE", session.ID); err != nil {
 				return err
 			}
-			sSessionUUID := pgtype.UUID{Bytes: session.ID, Valid: true}
+			current, err := q.GetSession(ctx, session.ID)
+			if err != nil {
+				return err
+			}
+			if current.Status != "open" && current.Status != "bill_requested" {
+				return errConflict("This session is no longer active.")
+			}
+			sSessionUUID := pgtype.UUID{Bytes: current.ID, Valid: true}
 			bill, err := q.GetOpenBillBySession(ctx, sSessionUUID)
 			if errors.Is(err, pgx.ErrNoRows) {
-				bill, err = q.CreateBill(ctx, sqlc.CreateBillParams{RestaurantID: session.RestaurantID, SessionID: sSessionUUID, Type: "dine_in"})
+				bill, err = q.CreateBill(ctx, sqlc.CreateBillParams{RestaurantID: current.RestaurantID, SessionID: sSessionUUID, Type: "dine_in"})
 			}
 			if err != nil {
 				return err
@@ -1435,14 +1881,14 @@ func (s *server) registerOrders(h huma.API) {
 			if _, err := s.recomputeBill(ctx, q, bill.ID); err != nil {
 				return err
 			}
-			updated = session
-			if session.Status == "open" {
-				updated, err = q.UpdateSessionStatus(ctx, sqlc.UpdateSessionStatusParams{ID: session.ID, Status: "bill_requested"})
+			updated = current
+			if current.Status == "open" {
+				updated, err = q.UpdateSessionStatus(ctx, sqlc.UpdateSessionStatusParams{ID: current.ID, Status: "bill_requested"})
 				if err != nil {
 					return err
 				}
-				return s.emitEvent(ctx, q, &events, session.RestaurantID, "bill.requested", pgtype.UUID{}, sSessionUUID, map[string]any{
-					"session_id": session.ID.String(),
+				return s.emitEvent(ctx, q, &events, current.RestaurantID, "bill.requested", pgtype.UUID{}, sSessionUUID, map[string]any{
+					"session_id": current.ID.String(),
 					"bill_id":    bill.ID.String(),
 				})
 			}

@@ -1,16 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart'
     show
         FilteringTextInputFormatter,
         LengthLimitingTextInputFormatter,
         TextInputFormatter;
 import 'package:material_ui/material_ui.dart';
+import 'package:pos_core/ops.dart';
 import 'package:pos_core/pos_core.dart';
 
 import '../printing/kiosk_printer.dart';
-import '../state/staff_session.dart';
-import '../ui/staff_helpers.dart';
 
 enum _KioskStep { start, menu, cart, done }
 
@@ -395,9 +396,13 @@ class _KioskPageState extends State<KioskPage> {
         data,
         paperWidthMm: config.paperWidthMm,
       );
-      await _printerService
-          .send(config, bytes)
-          .timeout(const Duration(seconds: 15));
+      final sending = _printerService.send(config, bytes);
+      // System permission prompts must not be cut off by the client timeout.
+      if (devicePrinterWaitsForPermission(config)) {
+        await sending;
+      } else {
+        await sending.timeout(devicePrinterTimeout);
+      }
       if (!mounted) return;
       setState(() {
         _printState = _KioskPrintState.printed;
@@ -427,8 +432,18 @@ class _KioskPageState extends State<KioskPage> {
       switch (error.code) {
         case 'UNSUPPORTED':
           return _t(
-            'Bluetooth/USB só está disponível na app Android.',
-            'Bluetooth/USB is only available in the Android app.',
+            'Ligação Bluetooth/USB não suportada nesta plataforma.',
+            'Bluetooth/USB connection is not supported on this platform.',
+          );
+        case 'UNSUPPORTED_USB':
+          return _t(
+            'USB direto não é suportado no iOS. Use LAN ou Bluetooth BLE.',
+            'Direct USB printing is not supported on iOS. Use LAN or Bluetooth BLE.',
+          );
+        case 'UNSUPPORTED_BLUETOOTH':
+          return _t(
+            'Impressão Bluetooth não disponível neste dispositivo.',
+            'Bluetooth printing is not available on this device.',
           );
         case 'DISABLED':
           return _t(
@@ -1524,21 +1539,55 @@ class _KioskPageState extends State<KioskPage> {
         child: PosLoadingIndicator(label: 'A carregar menu…'),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: PosErrorMessage(message: _error!, onRetry: _load),
-          ),
-        _promoBanner(),
-        Expanded(
-          child: filtered.isEmpty
-              ? _emptyMenu()
-              : _productGrid(filtered),
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final cols = w >= 1000
+            ? 4
+            : w >= 640
+            ? 3
+            : w >= 400
+            ? 2
+            : 1;
+        const spacing = 14.0;
+        const hPad = 16.0;
+        final cardW = (w - hPad * 2 - spacing * (cols - 1)) / cols;
+        final imageH = (cardW * 0.75).clamp(110.0, 215.0);
+        const infoH = 112.0;
+        return CustomScrollView(
+          slivers: [
+            if (_error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: PosErrorMessage(message: _error!, onRetry: _load),
+                ),
+              ),
+            SliverToBoxAdapter(child: _promoBanner()),
+            if (filtered.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _emptyMenu(),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(hPad, 14, hPad, 20),
+                sliver: SliverGrid(
+                  delegate: SliverChildBuilderDelegate(
+                    (_, i) => _productCard(filtered[i]),
+                    childCount: filtered.length,
+                  ),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: spacing,
+                    crossAxisSpacing: spacing,
+                    mainAxisExtent: imageH + infoH,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -1839,37 +1888,6 @@ class _KioskPageState extends State<KioskPage> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _productGrid(List<Map<String, dynamic>> items) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final cols = w >= 1000
-            ? 4
-            : w >= 640
-            ? 3
-            : w >= 400
-            ? 2
-            : 1;
-        const spacing = 14.0;
-        const hPad = 16.0;
-        final cardW = (w - hPad * 2 - spacing * (cols - 1)) / cols;
-        final imageH = (cardW * 0.75).clamp(110.0, 215.0);
-        const infoH = 112.0;
-        return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(hPad, 14, hPad, 20),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: cols,
-            mainAxisSpacing: spacing,
-            crossAxisSpacing: spacing,
-            mainAxisExtent: imageH + infoH,
-          ),
-          itemCount: items.length,
-          itemBuilder: (_, i) => _productCard(items[i]),
-        );
-      },
     );
   }
 
@@ -3126,6 +3144,7 @@ class _KioskPrinterDialogState extends State<_KioskPrinterDialog> {
   List<KioskPrinterDevice> _bluetoothDevices = [];
   List<KioskPrinterDevice> _usbDevices = [];
   bool _loadingDevices = false;
+  int _deviceLoadSeq = 0;
   String? _devicesMessage;
   String? _testStatus;
   bool _testOk = false;
@@ -3172,53 +3191,156 @@ class _KioskPrinterDialogState extends State<_KioskPrinterDialog> {
   }
 
   Future<void> _loadDevices() async {
-    if (_loadingDevices) return;
+    final seq = ++_deviceLoadSeq;
+    final kind = _kind;
     setState(() {
-      _loadingDevices = true;
+      _loadingDevices = kind != KioskPrinterKind.lan;
       _devicesMessage = null;
+      if (kind == KioskPrinterKind.bluetooth) {
+        _bluetoothDevices = [];
+      } else if (kind == KioskPrinterKind.usb) {
+        _usbDevices = [];
+      }
     });
+    if (kind == KioskPrinterKind.lan) return;
     try {
-      if (_kind == KioskPrinterKind.bluetooth) {
+      if (kind == KioskPrinterKind.bluetooth) {
         final devices = await widget.service.listBluetoothDevices();
-        if (!mounted) return;
+        if (!mounted || seq != _deviceLoadSeq) return;
         setState(() {
           _bluetoothDevices = devices;
           _loadingDevices = false;
           if (devices.isEmpty) {
-            _devicesMessage = _t(
-              'Nenhum dispositivo Bluetooth emparelhado.',
-              'No paired Bluetooth devices.',
-            );
+            _devicesMessage = _emptyDevicesMessage(bluetooth: true);
           }
         });
-      } else if (_kind == KioskPrinterKind.usb) {
+      } else {
         final devices = await widget.service.listUsbDevices();
-        if (!mounted) return;
+        if (!mounted || seq != _deviceLoadSeq) return;
         setState(() {
           _usbDevices = devices;
           _loadingDevices = false;
           if (devices.isEmpty) {
-            _devicesMessage = _t(
-              'Nenhuma impressora USB ligada.',
-              'No USB printer connected.',
-            );
+            _devicesMessage = _emptyDevicesMessage(bluetooth: false);
           }
         });
-      } else {
-        setState(() => _loadingDevices = false);
       }
     } on KioskPrinterException catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _deviceLoadSeq) return;
       setState(() {
         _loadingDevices = false;
         _devicesMessage = _deviceError(e);
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _deviceLoadSeq) return;
       setState(() {
         _loadingDevices = false;
-        _devicesMessage = _t('Falha ao listar dispositivos.', 'Failed to list devices.');
+        _devicesMessage = _t(
+          'Falha ao listar dispositivos.',
+          'Failed to list devices.',
+        );
       });
+    }
+  }
+
+  String _emptyDevicesMessage({required bool bluetooth}) {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.iOS:
+        return bluetooth
+            ? _t(
+                'Nenhuma impressora Bluetooth BLE encontrada. No iOS, apenas BLE é suportado.',
+                'No Bluetooth BLE printer found. iOS supports BLE only.',
+              )
+            : _t(
+                'O iOS não suporta impressão USB direta. Use LAN ou Bluetooth BLE.',
+                'iOS does not support direct USB printing. Use LAN or Bluetooth BLE.',
+              );
+      case TargetPlatform.macOS:
+        return bluetooth
+            ? _t(
+                'Nenhuma impressora Bluetooth no CUPS. Adicione-a em Ajustes do Sistema → Impressoras e Scanners.',
+                'No Bluetooth printer in CUPS. Add it in System Settings → Printers & Scanners.',
+              )
+            : _t(
+                'Nenhuma impressora USB no CUPS. Adicione-a em Ajustes do Sistema → Impressoras e Scanners.',
+                'No USB printer in CUPS. Add it in System Settings → Printers & Scanners.',
+              );
+      case TargetPlatform.windows:
+        return bluetooth
+            ? _t(
+                'Nenhuma porta COM Bluetooth encontrada. Emparelhe a impressora nas Definições do Windows.',
+                'No Bluetooth COM port found. Pair the printer in Windows Settings.',
+              )
+            : _t(
+                'Nenhuma impressora instalada no Windows.',
+                'No printer installed in Windows.',
+              );
+      case TargetPlatform.linux:
+        return bluetooth
+            ? _t(
+                'Nenhum dispositivo Bluetooth emparelhado no BlueZ.',
+                'No Bluetooth device paired in BlueZ.',
+              )
+            : _t(
+                'Nenhuma impressora USB (/dev/usb/lp*) ou fila CUPS USB encontrada.',
+                'No USB printer (/dev/usb/lp*) or CUPS USB queue found.',
+              );
+      default:
+        return bluetooth
+            ? _t(
+                'Nenhum dispositivo Bluetooth emparelhado.',
+                'No paired Bluetooth devices.',
+              )
+            : _t(
+                'Nenhuma impressora USB ligada.',
+                'No USB printer connected.',
+              );
+    }
+  }
+
+  String? _platformHint() {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.iOS:
+        if (_kind == KioskPrinterKind.bluetooth) {
+          return _t(
+            'No iOS apenas impressoras Bluetooth BLE são suportadas; Bluetooth Classic/SPP não aparece.',
+            'iOS supports Bluetooth BLE printers only; Bluetooth Classic/SPP is not visible.',
+          );
+        }
+        if (_kind == KioskPrinterKind.usb) {
+          return _t(
+            'USB direto não é suportado no iOS. Use LAN ou Bluetooth BLE.',
+            'Direct USB is not supported on iOS. Use LAN or Bluetooth BLE.',
+          );
+        }
+        return null;
+      case TargetPlatform.macOS:
+        return _t(
+          'Impressoras USB/Bluetooth são enviadas pelo CUPS. Adicione a impressora em Ajustes do Sistema → Impressoras e Scanners.',
+          'USB/Bluetooth printers are sent via CUPS. Add the printer in System Settings → Printers & Scanners.',
+        );
+      case TargetPlatform.windows:
+        return _kind == KioskPrinterKind.bluetooth
+            ? _t(
+                'Emparelhe a impressora no Windows e escolha a porta COM Bluetooth criada.',
+                'Pair the printer in Windows and choose the Bluetooth COM port.',
+              )
+            : _t(
+                'Escolha uma impressora instalada no Windows (fila de impressão).',
+                'Choose a printer installed in Windows (print queue).',
+              );
+      case TargetPlatform.linux:
+        return _kind == KioskPrinterKind.bluetooth
+            ? _t(
+                'Emparelhe a impressora no BlueZ e escolha o dispositivo.',
+                'Pair the printer in BlueZ and choose the device.',
+              )
+            : _t(
+                'Escolha uma impressora direta /dev/usb/lp* ou uma fila CUPS USB.',
+                'Choose a direct /dev/usb/lp* printer or a CUPS USB queue.',
+              );
+      default:
+        return null;
     }
   }
 
@@ -3226,8 +3348,18 @@ class _KioskPrinterDialogState extends State<_KioskPrinterDialog> {
     switch (e.code) {
       case 'UNSUPPORTED':
         return _t(
-          'Bluetooth/USB só está disponível na app Android.',
-          'Bluetooth/USB is only available in the Android app.',
+          'Ligação Bluetooth/USB não suportada nesta plataforma.',
+          'Bluetooth/USB connection is not supported on this platform.',
+        );
+      case 'UNSUPPORTED_USB':
+        return _t(
+          'USB direto não é suportado no iOS. Use LAN ou Bluetooth BLE.',
+          'Direct USB printing is not supported on iOS. Use LAN or Bluetooth BLE.',
+        );
+      case 'UNSUPPORTED_BLUETOOTH':
+        return _t(
+          'Impressão Bluetooth não disponível neste dispositivo.',
+          'Bluetooth printing is not available on this device.',
         );
       case 'DISABLED':
         return _t(
@@ -3248,7 +3380,17 @@ class _KioskPrinterDialogState extends State<_KioskPrinterDialog> {
     if (e is KioskPrinterException) {
       switch (e.code) {
         case 'UNSUPPORTED':
-          return _t('apenas disponível na app Android', 'only available in the Android app');
+          return _t(
+            'ligação Bluetooth/USB não suportada',
+            'Bluetooth/USB connection not supported',
+          );
+        case 'UNSUPPORTED_USB':
+          return _t(
+            'USB direto não suportado no iOS',
+            'direct USB not supported on iOS',
+          );
+        case 'UNSUPPORTED_BLUETOOTH':
+          return _t('Bluetooth não disponível', 'Bluetooth not available');
         case 'DISABLED':
           return _t('ligue o Bluetooth do dispositivo', 'turn on Bluetooth on this device');
         case 'PERMISSION':
@@ -3289,9 +3431,13 @@ class _KioskPrinterDialogState extends State<_KioskPrinterDialog> {
         paperWidthMm: config.paperWidthMm,
         language: widget.language,
       );
-      await widget.service
-          .send(config, bytes)
-          .timeout(const Duration(seconds: 15));
+      final sending = widget.service.send(config, bytes);
+      // System permission prompts must not be cut off by the client timeout.
+      if (devicePrinterWaitsForPermission(config)) {
+        await sending;
+      } else {
+        await sending.timeout(devicePrinterTimeout);
+      }
       if (!mounted) return;
       setState(() {
         _testing = false;
@@ -3429,7 +3575,35 @@ class _KioskPrinterDialogState extends State<_KioskPrinterDialog> {
         ),
       ];
     }
+    final hint = _platformHint();
     return [
+      if (hint != null) ...[
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: _K.red.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: _K.red,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  hint,
+                  style: const TextStyle(fontSize: 12, color: _K.brown),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
       Row(
         children: [
           Expanded(

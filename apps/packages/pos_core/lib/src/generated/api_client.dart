@@ -185,6 +185,8 @@ class ApiClient {
           return value is DateTime ? value : DateTime.tryParse(value);
         case 'AddBillDiscountRequest':
           return AddBillDiscountRequest.fromJson(value);
+        case 'AdminPinResult':
+          return AdminPinResult.fromJson(value);
         case 'BillDetailDTO':
           return BillDetailDTO.fromJson(value);
         case 'BillDiscountDTO':
@@ -195,6 +197,8 @@ class ApiClient {
           return BillSummaryDTO.fromJson(value);
         case 'BulkUpdateProductPricesRequest':
           return BulkUpdateProductPricesRequest.fromJson(value);
+        case 'CancelOrderItemRequest':
+          return CancelOrderItemRequest.fromJson(value);
         case 'CashMovementDTO':
           return CashMovementDTO.fromJson(value);
         case 'CategoryDTO':
@@ -279,6 +283,8 @@ class ApiClient {
           return MenuDetailDTO.fromJson(value);
         case 'MergeSessionRequest':
           return MergeSessionRequest.fromJson(value);
+        case 'MergedSessionDTO':
+          return MergedSessionDTO.fromJson(value);
         case 'ModifierGroupBody':
           return ModifierGroupBody.fromJson(value);
         case 'ModifierGroupDTO':
@@ -307,6 +313,8 @@ class ApiClient {
           return OrderItemInput.fromJson(value);
         case 'OrderModifierDTO':
           return OrderModifierDTO.fromJson(value);
+        case 'PaymentAllocationDTO':
+          return PaymentAllocationDTO.fromJson(value);
         case 'PaymentDTO':
           return PaymentDTO.fromJson(value);
         case 'PaymentInput':
@@ -407,6 +415,8 @@ class ApiClient {
           return SalesReportVatDTO.fromJson(value);
         case 'SaveFloorLayoutRequest':
           return SaveFloorLayoutRequest.fromJson(value);
+        case 'SeparateSessionRequest':
+          return SeparateSessionRequest.fromJson(value);
         case 'ServicePauseDTO':
           return ServicePauseDTO.fromJson(value);
         case 'SessionDetailDTO':
@@ -487,6 +497,8 @@ class ApiClient {
           return UserDTO.fromJson(value);
         case 'VatLineDTO':
           return VatLineDTO.fromJson(value);
+        case 'VerifyAdminPinRequest':
+          return VerifyAdminPinRequest.fromJson(value);
         case 'WebsitePreviewDTO':
           return WebsitePreviewDTO.fromJson(value);
         case 'ZoneDTO':

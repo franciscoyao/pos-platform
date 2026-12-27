@@ -161,7 +161,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                 if (error != null) PosErrorMessage(message: error!),
                 if (existing == null)
                   DropdownButtonFormField<String>(
-                    value: type,
+                    initialValue: type,
                     decoration: const InputDecoration(labelText: 'Tipo'),
                     items: const [
                       DropdownMenuItem(
@@ -274,7 +274,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                 else ...[
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: parentId,
+                    initialValue: parentId,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Categoria principal',
@@ -396,7 +396,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
       );
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -414,7 +414,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
       await widget.session.api.deleteJson('/api/v1/menus/${menu['id']}');
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -434,7 +434,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
       );
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -456,7 +456,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
       );
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -653,7 +653,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<int>(
-                          value: vat,
+                          initialValue: vat,
                           decoration: const InputDecoration(
                             labelText: 'Taxa de IVA',
                           ),
@@ -673,7 +673,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String?>(
-                          value:
+                          initialValue:
                               categoryId != null &&
                                   categories.any((c) => c['id'] == categoryId)
                               ? categoryId
@@ -698,7 +698,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: station == 'bar' ? 'bar' : 'kitchen',
+                          initialValue: station == 'bar' ? 'bar' : 'kitchen',
                           decoration: const InputDecoration(
                             labelText: 'Estação de preparação',
                           ),
@@ -1225,7 +1225,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       await _load();
       if (photoChanged && mounted) {
         showSnack(
@@ -1368,7 +1368,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Horário do menu atualizado.');
       await _load();
     }
@@ -1477,7 +1477,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Preços atualizados.');
       await _load();
     }
@@ -1592,7 +1592,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Produto partilhado.');
       await _load();
     }
@@ -1627,7 +1627,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: targetId,
+                  initialValue: targetId,
                   decoration: const InputDecoration(
                     labelText: 'Menu de destino',
                   ),
@@ -1666,7 +1666,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Produto clonado.');
       await _load();
     }
@@ -2558,7 +2558,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                     );
                     await _load();
                   } on PosApiException catch (e) {
-                    showSnack(context, e.message, error: true);
+                    if (context.mounted) showSnack(context, e.message, error: true);
                   }
                 },
               ),
@@ -2577,7 +2577,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                     );
                     await _load();
                   } on PosApiException catch (e) {
-                    showSnack(context, e.message, error: true);
+                    if (context.mounted) showSnack(context, e.message, error: true);
                   }
                 },
               ),
@@ -2600,7 +2600,7 @@ class _MenusPageState extends State<MenusPage> with AutoRefreshMixin<MenusPage> 
                     );
                     await _load();
                   } on PosApiException catch (e) {
-                    showSnack(context, e.message, error: true);
+                    if (context.mounted) showSnack(context, e.message, error: true);
                   }
                 },
               ),

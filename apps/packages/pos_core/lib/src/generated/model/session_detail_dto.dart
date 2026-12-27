@@ -17,6 +17,7 @@ class SessionDetailDTO {
     required this.closedAt,
     required this.guestCount,
     required this.id,
+    this.mergedSessions = const [],
     required this.openedAt,
     required this.openedBy,
     this.orders = const [],
@@ -35,6 +36,8 @@ class SessionDetailDTO {
   int guestCount;
 
   String id;
+
+  List<MergedSessionDTO>? mergedSessions;
 
   DateTime openedAt;
 
@@ -60,6 +63,7 @@ class SessionDetailDTO {
     other.closedAt == closedAt &&
     other.guestCount == guestCount &&
     other.id == id &&
+    _deepEquality.equals(other.mergedSessions, mergedSessions) &&
     other.openedAt == openedAt &&
     other.openedBy == openedBy &&
     _deepEquality.equals(other.orders, orders) &&
@@ -77,6 +81,7 @@ class SessionDetailDTO {
     (closedAt == null ? 0 : closedAt!.hashCode) +
     (guestCount.hashCode) +
     (id.hashCode) +
+    (mergedSessions == null ? 0 : mergedSessions!.hashCode) +
     (openedAt.hashCode) +
     (openedBy == null ? 0 : openedBy!.hashCode) +
     (orders == null ? 0 : orders!.hashCode) +
@@ -88,7 +93,7 @@ class SessionDetailDTO {
     (zoneName.hashCode);
 
   @override
-  String toString() => 'SessionDetailDTO[bill=$bill, closedAt=$closedAt, guestCount=$guestCount, id=$id, openedAt=$openedAt, openedBy=$openedBy, orders=$orders, restaurantId=$restaurantId, status=$status, tableId=$tableId, tableLabel=$tableLabel, zoneId=$zoneId, zoneName=$zoneName]';
+  String toString() => 'SessionDetailDTO[bill=$bill, closedAt=$closedAt, guestCount=$guestCount, id=$id, mergedSessions=$mergedSessions, openedAt=$openedAt, openedBy=$openedBy, orders=$orders, restaurantId=$restaurantId, status=$status, tableId=$tableId, tableLabel=$tableLabel, zoneId=$zoneId, zoneName=$zoneName]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -100,6 +105,11 @@ class SessionDetailDTO {
     }
       json[r'guest_count'] = this.guestCount;
       json[r'id'] = this.id;
+    if (this.mergedSessions != null) {
+      json[r'merged_sessions'] = this.mergedSessions;
+    } else {
+      json[r'merged_sessions'] = null;
+    }
       json[r'opened_at'] = this.openedAt.toUtc().toIso8601String();
     if (this.openedBy != null) {
       json[r'opened_by'] = this.openedBy;
@@ -138,6 +148,7 @@ class SessionDetailDTO {
         assert(json[r'guest_count'] != null, 'Required key "SessionDetailDTO[guest_count]" has a null value in JSON.');
         assert(json.containsKey(r'id'), 'Required key "SessionDetailDTO[id]" is missing from JSON.');
         assert(json[r'id'] != null, 'Required key "SessionDetailDTO[id]" has a null value in JSON.');
+        assert(json.containsKey(r'merged_sessions'), 'Required key "SessionDetailDTO[merged_sessions]" is missing from JSON.');
         assert(json.containsKey(r'opened_at'), 'Required key "SessionDetailDTO[opened_at]" is missing from JSON.');
         assert(json[r'opened_at'] != null, 'Required key "SessionDetailDTO[opened_at]" has a null value in JSON.');
         assert(json.containsKey(r'opened_by'), 'Required key "SessionDetailDTO[opened_by]" is missing from JSON.');
@@ -162,6 +173,7 @@ class SessionDetailDTO {
         closedAt: mapDateTime(json, r'closed_at', r''),
         guestCount: mapValueOfType<int>(json, r'guest_count')!,
         id: mapValueOfType<String>(json, r'id')!,
+        mergedSessions: MergedSessionDTO.listFromJson(json[r'merged_sessions']),
         openedAt: mapDateTime(json, r'opened_at', r'')!,
         openedBy: mapValueOfType<String>(json, r'opened_by'),
         orders: OrderDTO.listFromJson(json[r'orders']),
@@ -222,6 +234,7 @@ class SessionDetailDTO {
     'closed_at',
     'guest_count',
     'id',
+    'merged_sessions',
     'opened_at',
     'opened_by',
     'orders',

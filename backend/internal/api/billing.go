@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,7 +21,7 @@ import (
 	"pos-platform/backend/internal/printing"
 )
 
-var cashierRoles = []string{"cashier", "manager"}
+var cashierRoles = []string{"cashier", "waiter", "manager"}
 
 const fiscalDisclaimer = "Documento de desenvolvimento (não fiscal). A emissão de fatura certificada pela AT está pendente de integração com um fornecedor de software certificado."
 
@@ -37,6 +38,7 @@ type billItemDTO struct {
 	LineTotalCents int64     `json:"line_total_cents"`
 	VatRateBps     int32     `json:"vat_rate_bps"`
 	VatCents       int64     `json:"vat_cents"`
+	AllocatedCents int64     `json:"allocated_cents"`
 	Station        string    `json:"station"`
 	Course         string    `json:"course"`
 	ModifiersText  string    `json:"modifiers_text"`
@@ -54,22 +56,29 @@ type billDiscountDTO struct {
 }
 
 type paymentDTO struct {
-	ID              string    `json:"id"`
-	BillID          string    `json:"bill_id"`
-	RestaurantID    string    `json:"restaurant_id"`
-	ShiftID         *string   `json:"shift_id"`
-	Method          string    `json:"method"`
-	AmountCents     int64     `json:"amount_cents"`
-	TenderedCents   *int64    `json:"tendered_cents"`
-	ChangeCents     int64     `json:"change_cents"`
-	Reference       string    `json:"reference"`
-	RefundedCents   int64     `json:"refunded_cents"`
-	RefundableCents int64     `json:"refundable_cents"`
-	CreatedBy       *string   `json:"created_by"`
-	CreatedByName   *string   `json:"created_by_name"`
-	CreatedAt       time.Time `json:"created_at"`
-	SessionID       *string   `json:"session_id,omitempty"`
-	TableLabel      string    `json:"table_label,omitempty"`
+	ID              string                 `json:"id"`
+	BillID          string                 `json:"bill_id"`
+	RestaurantID    string                 `json:"restaurant_id"`
+	ShiftID         *string                `json:"shift_id"`
+	Method          string                 `json:"method"`
+	AmountCents     int64                  `json:"amount_cents"`
+	TenderedCents   *int64                 `json:"tendered_cents"`
+	ChangeCents     int64                  `json:"change_cents"`
+	Reference       string                 `json:"reference"`
+	RefundedCents   int64                  `json:"refunded_cents"`
+	RefundableCents int64                  `json:"refundable_cents"`
+	CreatedBy       *string                `json:"created_by"`
+	CreatedByName   *string                `json:"created_by_name"`
+	CreatedAt       time.Time              `json:"created_at"`
+	SessionID       *string                `json:"session_id,omitempty"`
+	TableLabel      string                 `json:"table_label,omitempty"`
+	Allocations     []paymentAllocationDTO `json:"allocations,omitempty"`
+}
+
+type paymentAllocationDTO struct {
+	BillItemID  string `json:"bill_item_id"`
+	NamePt      string `json:"name_pt"`
+	AmountCents int64  `json:"amount_cents"`
 }
 
 type refundDTO struct {
@@ -129,6 +138,17 @@ type billSummaryDTO struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 	ClosedAt       *time.Time `json:"closed_at"`
+}
+
+// lockSessionForBill locks the bill's table session before the bill row so
+// orders, merges, separations and payments always acquire locks in the same
+// order (sessions -> orders -> bills) and cannot deadlock or race.
+func lockSessionForBill(ctx context.Context, tx pgx.Tx, bill sqlc.Bill) error {
+	if !bill.SessionID.Valid {
+		return nil
+	}
+	_, err := tx.Exec(ctx, "SELECT id FROM table_sessions WHERE id = $1 FOR UPDATE", optionalUUID(bill.SessionID))
+	return err
 }
 
 func (s *server) recomputeBill(ctx context.Context, q *sqlc.Queries, billID uuid.UUID) (sqlc.Bill, error) {
@@ -257,6 +277,18 @@ func (s *server) billDetailDTO(ctx context.Context, q *sqlc.Queries, bill sqlc.B
 	if err != nil {
 		return billDetailDTO{}, err
 	}
+	allocations, err := q.ListBillAllocations(ctx, bill.ID)
+	if err != nil {
+		return billDetailDTO{}, err
+	}
+	allocatedByItem := map[uuid.UUID]int64{}
+	allocatedByPayment := map[uuid.UUID][]paymentAllocationDTO{}
+	for _, a := range allocations {
+		allocatedByItem[a.BillItemID] += a.AmountCents
+		allocatedByPayment[a.PaymentID] = append(allocatedByPayment[a.PaymentID], paymentAllocationDTO{
+			BillItemID: a.BillItemID.String(), NamePt: a.NamePt, AmountCents: a.AmountCents,
+		})
+	}
 	dto := billDetailDTO{
 		ID:             bill.ID.String(),
 		RestaurantID:   bill.RestaurantID.String(),
@@ -284,8 +316,8 @@ func (s *server) billDetailDTO(ctx context.Context, q *sqlc.Queries, bill sqlc.B
 			OrderItemID: optionalUUIDPtr(it.OrderItemID), ProductID: optionalUUIDPtr(it.ProductID),
 			NamePt: it.NamePt, NameEn: it.NameEn, Quantity: int(it.Quantity),
 			UnitPriceCents: it.UnitPriceCents, LineTotalCents: it.LineTotalCents,
-			VatRateBps: it.VatRateBps, VatCents: it.VatCents, Station: it.Station,
-			Course: it.Course, ModifiersText: it.ModifiersText, CreatedAt: it.CreatedAt,
+			VatRateBps: it.VatRateBps, VatCents: it.VatCents, AllocatedCents: allocatedByItem[it.ID],
+			Station: it.Station, Course: it.Course, ModifiersText: it.ModifiersText, CreatedAt: it.CreatedAt,
 		})
 	}
 	for _, d := range discounts {
@@ -301,6 +333,7 @@ func (s *server) billDetailDTO(ctx context.Context, q *sqlc.Queries, bill sqlc.B
 			TenderedCents: p.TenderedCents, ChangeCents: p.ChangeCents, Reference: p.Reference,
 			RefundedCents: p.RefundedCents, RefundableCents: maxInt64(p.AmountCents-p.RefundedCents, 0),
 			CreatedBy: optionalUUIDPtr(p.CreatedBy), CreatedByName: p.CreatedByName, CreatedAt: p.CreatedAt,
+			Allocations: allocatedByPayment[p.ID],
 		})
 	}
 	for _, r := range refunds {
@@ -837,6 +870,11 @@ func (s *server) registerShifts(h huma.API) {
 
 // --- Billing ----------------------------------------------------------------
 
+type receiptPayloadDTO struct {
+	PayloadBase64 string `json:"payload_base64"`
+	PaperWidthMM  int    `json:"paper_width_mm"`
+}
+
 type receiptItemDTO struct {
 	Quantity       int    `json:"quantity"`
 	Name           string `json:"name"`
@@ -1117,6 +1155,9 @@ func (s *server) registerBilling(h huma.API) {
 		}
 		var events []pendingEvent
 		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if err := lockSessionForBill(ctx, tx, bill); err != nil {
+				return err
+			}
 			current, err := q.GetBillForUpdate(ctx, bill.ID)
 			if err != nil {
 				return err
@@ -1202,6 +1243,9 @@ func (s *server) registerBilling(h huma.API) {
 			return nil, err
 		}
 		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if err := lockSessionForBill(ctx, tx, bill); err != nil {
+				return err
+			}
 			current, err := q.GetBillForUpdate(ctx, bill.ID)
 			if err != nil {
 				return err
@@ -1284,15 +1328,24 @@ func (s *server) registerBilling(h huma.API) {
 		}
 		var events []pendingEvent
 		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if err := lockSessionForBill(ctx, tx, bill); err != nil {
+				return err
+			}
 			current, err := q.GetBillForUpdate(ctx, bill.ID)
 			if err != nil {
 				return err
 			}
-			if current.Status != "open" {
-				// A concurrent duplicate may have completed the bill.
-				if existing, err := q.GetPaymentByIdempotencyKey(ctx, idemKey); err == nil && existing.BillID == bill.ID {
-					return nil
+			// Re-check idempotency under the locks so concurrent retries of the
+			// same payment return success instead of a conflict.
+			if existing, err := q.GetPaymentByIdempotencyKey(ctx, idemKey); err == nil {
+				if existing.BillID != bill.ID {
+					return errConflict("idempotency_key was already used for another bill.")
 				}
+				return nil
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if current.Status != "open" {
 				return errConflict("This bill is not open for payments.")
 			}
 			remaining := current.TotalCents - current.PaidCents
@@ -1436,6 +1489,9 @@ func (s *server) registerBilling(h huma.API) {
 		}
 		var events []pendingEvent
 		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if err := lockSessionForBill(ctx, tx, bill); err != nil {
+				return err
+			}
 			current, err := q.GetBillForUpdate(ctx, bill.ID)
 			if err != nil {
 				return err
@@ -1536,6 +1592,9 @@ func (s *server) registerBilling(h huma.API) {
 		}
 		var events []pendingEvent
 		txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+			if err := lockSessionForBill(ctx, tx, bill); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, "SELECT id FROM bills WHERE id = $1 FOR UPDATE", bill.ID); err != nil {
 				return err
 			}
@@ -1710,6 +1769,45 @@ func (s *server) registerBilling(h huma.API) {
 			return nil, errInternal(err)
 		}
 		return &struct{ Body receiptDTO }{Body: rec}, nil
+	})
+
+	huma.Register(h, huma.Operation{
+		OperationID: "getReceiptPayload",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/bills/{billId}/receipt-payload",
+		Summary:     "Render a non-fiscal receipt as ESC/POS bytes for a local printer",
+		Tags:        []string{"billing"},
+	}, func(ctx context.Context, input *struct {
+		BillID string `path:"billId"`
+		Body   struct {
+			PaperWidthMM int `json:"paper_width_mm"`
+		}
+	}) (*struct{ Body receiptPayloadDTO }, error) {
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		bill, err := s.billForUser(ctx, user, input.BillID, cashierRoles...)
+		if err != nil {
+			return nil, err
+		}
+		width := input.Body.PaperWidthMM
+		if width == 0 {
+			width = 80
+		}
+		if width != 58 && width != 80 {
+			return nil, errUnprocessable("paper_width_mm must be 58 or 80.")
+		}
+		_, printRec, err := s.buildReceipt(ctx, s.q, bill.ID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		printRec.PaperWidthMM = width
+		payload := printing.FormatReceipt(printRec)
+		return &struct{ Body receiptPayloadDTO }{Body: receiptPayloadDTO{
+			PayloadBase64: base64.StdEncoding.EncodeToString(payload),
+			PaperWidthMM:  width,
+		}}, nil
 	})
 
 	huma.Register(h, huma.Operation{

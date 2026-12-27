@@ -13,6 +13,7 @@ part of pos_core_api;
 class StationSettingDTO {
   /// Returns a new [StationSettingDTO] instance.
   StationSettingDTO({
+    required this.autoAccept,
     required this.autoPrint,
     required this.autoReceive,
     required this.criticalMinutes,
@@ -22,6 +23,8 @@ class StationSettingDTO {
     required this.updatedAt,
     required this.warningMinutes,
   });
+
+  bool autoAccept;
 
   bool autoPrint;
 
@@ -41,6 +44,7 @@ class StationSettingDTO {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is StationSettingDTO &&
+    other.autoAccept == autoAccept &&
     other.autoPrint == autoPrint &&
     other.autoReceive == autoReceive &&
     other.criticalMinutes == criticalMinutes &&
@@ -53,6 +57,7 @@ class StationSettingDTO {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (autoAccept.hashCode) +
     (autoPrint.hashCode) +
     (autoReceive.hashCode) +
     (criticalMinutes.hashCode) +
@@ -63,10 +68,11 @@ class StationSettingDTO {
     (warningMinutes.hashCode);
 
   @override
-  String toString() => 'StationSettingDTO[autoPrint=$autoPrint, autoReceive=$autoReceive, criticalMinutes=$criticalMinutes, notificationSound=$notificationSound, restaurantId=$restaurantId, station=$station, updatedAt=$updatedAt, warningMinutes=$warningMinutes]';
+  String toString() => 'StationSettingDTO[autoAccept=$autoAccept, autoPrint=$autoPrint, autoReceive=$autoReceive, criticalMinutes=$criticalMinutes, notificationSound=$notificationSound, restaurantId=$restaurantId, station=$station, updatedAt=$updatedAt, warningMinutes=$warningMinutes]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'auto_accept'] = this.autoAccept;
       json[r'auto_print'] = this.autoPrint;
       json[r'auto_receive'] = this.autoReceive;
       json[r'critical_minutes'] = this.criticalMinutes;
@@ -89,6 +95,8 @@ class StationSettingDTO {
       // Note 1: the values aren't checked for validity beyond being non-null.
       // Note 2: this code is stripped in release mode!
       assert(() {
+        assert(json.containsKey(r'auto_accept'), 'Required key "StationSettingDTO[auto_accept]" is missing from JSON.');
+        assert(json[r'auto_accept'] != null, 'Required key "StationSettingDTO[auto_accept]" has a null value in JSON.');
         assert(json.containsKey(r'auto_print'), 'Required key "StationSettingDTO[auto_print]" is missing from JSON.');
         assert(json[r'auto_print'] != null, 'Required key "StationSettingDTO[auto_print]" has a null value in JSON.');
         assert(json.containsKey(r'auto_receive'), 'Required key "StationSettingDTO[auto_receive]" is missing from JSON.');
@@ -109,6 +117,7 @@ class StationSettingDTO {
       }());
 
       return StationSettingDTO(
+        autoAccept: mapValueOfType<bool>(json, r'auto_accept')!,
         autoPrint: mapValueOfType<bool>(json, r'auto_print')!,
         autoReceive: mapValueOfType<bool>(json, r'auto_receive')!,
         criticalMinutes: mapValueOfType<int>(json, r'critical_minutes')!,
@@ -164,6 +173,7 @@ class StationSettingDTO {
 
   /// The list of required keys that must be present in a JSON.
   static const requiredKeys = <String>{
+    'auto_accept',
     'auto_print',
     'auto_receive',
     'critical_minutes',

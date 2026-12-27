@@ -470,12 +470,72 @@ func (q *Queries) GetBillByOrder(ctx context.Context, orderID pgtype.UUID) (Bill
 	return i, err
 }
 
+const getBillByOrderItem = `-- name: GetBillByOrderItem :one
+SELECT b.id, b.restaurant_id, b.session_id, b.order_id, b.type, b.status, b.subtotal_cents, b.discount_cents, b.vat_cents, b.total_cents, b.paid_cents, b.created_at, b.updated_at, b.closed_at FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+WHERE bi.order_item_id = $1
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetBillByOrderItem(ctx context.Context, orderItemID pgtype.UUID) (Bill, error) {
+	row := q.db.QueryRow(ctx, getBillByOrderItem, orderItemID)
+	var i Bill
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.SessionID,
+		&i.OrderID,
+		&i.Type,
+		&i.Status,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.PaidCents,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
 const getBillBySession = `-- name: GetBillBySession :one
 SELECT id, restaurant_id, session_id, order_id, type, status, subtotal_cents, discount_cents, vat_cents, total_cents, paid_cents, created_at, updated_at, closed_at FROM bills WHERE session_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1
 `
 
 func (q *Queries) GetBillBySession(ctx context.Context, sessionID pgtype.UUID) (Bill, error) {
 	row := q.db.QueryRow(ctx, getBillBySession, sessionID)
+	var i Bill
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.SessionID,
+		&i.OrderID,
+		&i.Type,
+		&i.Status,
+		&i.SubtotalCents,
+		&i.DiscountCents,
+		&i.VatCents,
+		&i.TotalCents,
+		&i.PaidCents,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
+const getBillContainingOrder = `-- name: GetBillContainingOrder :one
+SELECT b.id, b.restaurant_id, b.session_id, b.order_id, b.type, b.status, b.subtotal_cents, b.discount_cents, b.vat_cents, b.total_cents, b.paid_cents, b.created_at, b.updated_at, b.closed_at FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+WHERE bi.order_id = $1 AND b.status <> 'cancelled'
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetBillContainingOrder(ctx context.Context, orderID pgtype.UUID) (Bill, error) {
+	row := q.db.QueryRow(ctx, getBillContainingOrder, orderID)
 	var i Bill
 	err := row.Scan(
 		&i.ID,
@@ -753,6 +813,46 @@ func (q *Queries) ListAllocationsByPayment(ctx context.Context, paymentID uuid.U
 	for rows.Next() {
 		var i PaymentAllocation
 		if err := rows.Scan(&i.PaymentID, &i.BillItemID, &i.AmountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBillAllocations = `-- name: ListBillAllocations :many
+SELECT pa.payment_id, pa.bill_item_id, pa.amount_cents, bi.name_pt
+FROM payment_allocations pa
+JOIN bill_items bi ON bi.id = pa.bill_item_id
+WHERE bi.bill_id = $1
+ORDER BY bi.created_at, bi.id
+`
+
+type ListBillAllocationsRow struct {
+	PaymentID   uuid.UUID `json:"payment_id"`
+	BillItemID  uuid.UUID `json:"bill_item_id"`
+	AmountCents int64     `json:"amount_cents"`
+	NamePt      string    `json:"name_pt"`
+}
+
+func (q *Queries) ListBillAllocations(ctx context.Context, billID uuid.UUID) ([]ListBillAllocationsRow, error) {
+	rows, err := q.db.Query(ctx, listBillAllocations, billID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBillAllocationsRow{}
+	for rows.Next() {
+		var i ListBillAllocationsRow
+		if err := rows.Scan(
+			&i.PaymentID,
+			&i.BillItemID,
+			&i.AmountCents,
+			&i.NamePt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

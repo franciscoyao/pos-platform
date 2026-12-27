@@ -107,7 +107,7 @@ class _OverviewPageState extends State<OverviewPage> with AutoRefreshMixin<Overv
           const SizedBox(height: 12),
           if (restaurants.length > 1)
             DropdownButtonFormField<String>(
-              value: _restaurantFilter,
+              initialValue: _restaurantFilter,
               decoration: const InputDecoration(
                 labelText: 'Vista',
                 isDense: true,

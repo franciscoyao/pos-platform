@@ -4,6 +4,7 @@ import type { CartItem, CartModifier } from '../lib/cart';
 import { makeItemKey, modifierUnitCents } from '../lib/cart';
 import { formatMoney } from '../lib/format';
 import { useI18n } from '../lib/i18n';
+import { localProductPhoto } from '../site';
 import type { PublicProduct } from '../types';
 
 interface ProductModalProps {
@@ -182,7 +183,7 @@ export function ProductModal({
             </p>
           ) : null}
 
-          {product.has_photo ? (
+          {product.has_photo || localProductPhoto(product.name_pt, product.name_en) ? (
             <ProductPhoto
               product={product}
               size="full"

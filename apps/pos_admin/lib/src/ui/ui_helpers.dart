@@ -134,7 +134,7 @@ mixin AutoRefreshMixin<T extends StatefulWidget> on State<T> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.of(context);
+    final active = TickerMode.valuesOf(context).enabled;
     _autoRefreshActive = active;
     if (active) {
       _autoRefreshTimer ??= Timer.periodic(

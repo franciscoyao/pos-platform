@@ -106,11 +106,12 @@ WHERE restaurant_id = $1 AND station = $2;
 
 -- name: UpsertStationSetting :one
 INSERT INTO station_settings (
-    restaurant_id, station, auto_receive, auto_print, notification_sound,
+    restaurant_id, station, auto_receive, auto_accept, auto_print, notification_sound,
     warning_minutes, critical_minutes, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 ON CONFLICT (restaurant_id, station) DO UPDATE
 SET auto_receive = EXCLUDED.auto_receive,
+    auto_accept = EXCLUDED.auto_accept,
     auto_print = EXCLUDED.auto_print,
     notification_sound = EXCLUDED.notification_sound,
     warning_minutes = EXCLUDED.warning_minutes,

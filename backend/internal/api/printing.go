@@ -429,9 +429,6 @@ func (s *server) registerPrinting(h huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, restID, adminRole...); err != nil {
-			return nil, err
-		}
 		body := input.Body
 		body.Name = trimmed(body.Name)
 		body.IpAddress = trimmed(body.IpAddress)
@@ -444,6 +441,9 @@ func (s *server) registerPrinting(h huma.API) {
 		}
 		if err := validatePrinterFields(body.Name, body.IpAddress, body.Port, body.Station, body.PaperWidthMm); err != nil {
 			return nil, errUnprocessable(err.Error())
+		}
+		if _, err := s.authorizeRestaurant(ctx, user, restID, stationManageRoles(body.Station)...); err != nil {
+			return nil, err
 		}
 		enabled := true
 		if body.Enabled != nil {
@@ -493,9 +493,6 @@ func (s *server) registerPrinting(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "printer not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, adminRole...); err != nil {
-			return nil, err
-		}
 		body := input.Body
 		body.Name = trimmed(body.Name)
 		body.IpAddress = trimmed(body.IpAddress)
@@ -508,6 +505,14 @@ func (s *server) registerPrinting(h huma.API) {
 		}
 		if err := validatePrinterFields(body.Name, body.IpAddress, body.Port, body.Station, body.PaperWidthMm); err != nil {
 			return nil, errUnprocessable(err.Error())
+		}
+		if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, stationManageRoles(existing.Station)...); err != nil {
+			return nil, err
+		}
+		if body.Station != existing.Station {
+			if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, stationManageRoles(body.Station)...); err != nil {
+				return nil, err
+			}
 		}
 		enabled := existing.Enabled
 		if body.Enabled != nil {
@@ -552,7 +557,7 @@ func (s *server) registerPrinting(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "printer not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, adminRole...); err != nil {
+		if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, stationManageRoles(existing.Station)...); err != nil {
 			return nil, err
 		}
 		updated, err := s.q.SetPrinterEnabled(ctx, sqlc.SetPrinterEnabledParams{ID: printerID, Enabled: input.Body.Enabled})
@@ -583,7 +588,7 @@ func (s *server) registerPrinting(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "printer not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, adminRole...); err != nil {
+		if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, stationManageRoles(existing.Station)...); err != nil {
 			return nil, err
 		}
 		if err := s.q.DeletePrinter(ctx, printerID); err != nil {
@@ -617,7 +622,7 @@ func (s *server) registerPrinting(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "printer not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, printer.RestaurantID, adminRole...); err != nil {
+		if _, err := s.authorizeRestaurant(ctx, user, printer.RestaurantID, stationManageRoles(printer.Station)...); err != nil {
 			return nil, err
 		}
 		rest, err := s.q.GetRestaurant(ctx, printer.RestaurantID)

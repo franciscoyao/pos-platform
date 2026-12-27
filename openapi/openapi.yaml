@@ -161,6 +161,9 @@ components:
     BillItemDTO:
       additionalProperties: false
       properties:
+        allocated_cents:
+          format: int64
+          type: integer
         bill_id:
           type: string
         course:
@@ -218,6 +221,7 @@ components:
         - line_total_cents
         - vat_rate_bps
         - vat_cents
+        - allocated_cents
         - station
         - course
         - modifiers_text
@@ -308,6 +312,12 @@ components:
             - "null"
       required:
         - updates
+      type: object
+    CancelOrderItemRequest:
+      additionalProperties: false
+      properties:
+        pin:
+          type: string
       type: object
     CashMovementDTO:
       additionalProperties: false
@@ -960,6 +970,12 @@ components:
         guest_count:
           format: int64
           type: integer
+        merged_into_session_id:
+          type:
+            - string
+            - "null"
+        merged_into_table_label:
+          type: string
         opened_at:
           format: date-time
           type:
@@ -979,6 +995,8 @@ components:
         - bill_id
         - bill_total_cents
         - bill_paid_cents
+        - merged_into_session_id
+        - merged_into_table_label
       type: object
     FloorZoneDTO:
       additionalProperties: false
@@ -1009,6 +1027,15 @@ components:
           $ref: "#/components/schemas/ShiftDetailDTO"
       required:
         - shift
+      type: object
+    GetReceiptPayloadRequest:
+      additionalProperties: false
+      properties:
+        paper_width_mm:
+          format: int64
+          type: integer
+      required:
+        - paper_width_mm
       type: object
     HealthBody:
       additionalProperties: false
@@ -1098,6 +1125,8 @@ components:
     KdsSnapshotDTO:
       additionalProperties: false
       properties:
+        auto_accept:
+          type: boolean
         auto_print:
           type: boolean
         auto_receive:
@@ -1138,6 +1167,7 @@ components:
         - server_time
         - latest_event_id
         - auto_receive
+        - auto_accept
         - auto_print
         - notification_sound
         - warning_minutes
@@ -1376,6 +1406,35 @@ components:
           type: string
       required:
         - source_session_id
+      type: object
+    MergedSessionDTO:
+      additionalProperties: false
+      properties:
+        guest_count:
+          format: int64
+          type: integer
+        opened_at:
+          format: date-time
+          type: string
+        order_count:
+          format: int64
+          type: integer
+        session_id:
+          type: string
+        status:
+          type: string
+        table_id:
+          type: string
+        table_label:
+          type: string
+      required:
+        - session_id
+        - table_id
+        - table_label
+        - guest_count
+        - status
+        - opened_at
+        - order_count
       type: object
     ModifierGroupBody:
       additionalProperties: false
@@ -1799,9 +1858,30 @@ components:
         - option_name_en
         - price_adjustment_cents
       type: object
+    PaymentAllocationDTO:
+      additionalProperties: false
+      properties:
+        amount_cents:
+          format: int64
+          type: integer
+        bill_item_id:
+          type: string
+        name_pt:
+          type: string
+      required:
+        - bill_item_id
+        - name_pt
+        - amount_cents
+      type: object
     PaymentDTO:
       additionalProperties: false
       properties:
+        allocations:
+          items:
+            $ref: "#/components/schemas/PaymentAllocationDTO"
+          type:
+            - array
+            - "null"
         amount_cents:
           format: int64
           type: integer
@@ -3173,6 +3253,18 @@ components:
         - vat_rate_bps
         - vat_cents
       type: object
+    ReceiptPayloadDTO:
+      additionalProperties: false
+      properties:
+        paper_width_mm:
+          format: int64
+          type: integer
+        payload_base64:
+          type: string
+      required:
+        - payload_base64
+        - paper_width_mm
+      type: object
     RefundDTO:
       additionalProperties: false
       properties:
@@ -4113,6 +4205,18 @@ components:
       required:
         - positions
       type: object
+    SeparateSessionRequest:
+      additionalProperties: false
+      properties:
+        bill_item_ids:
+          items:
+            type: string
+          type: array
+        source_session_id:
+          type: string
+      required:
+        - source_session_id
+      type: object
     ServicePauseDTO:
       additionalProperties: false
       properties:
@@ -4169,6 +4273,12 @@ components:
           type: integer
         id:
           type: string
+        merged_sessions:
+          items:
+            $ref: "#/components/schemas/MergedSessionDTO"
+          type:
+            - array
+            - "null"
         opened_at:
           format: date-time
           type: string
@@ -4207,6 +4317,7 @@ components:
         - opened_at
         - closed_at
         - orders
+        - merged_sessions
         - bill
       type: object
     SetClosureDateRequest:
@@ -4705,6 +4816,8 @@ components:
     StationSettingDTO:
       additionalProperties: false
       properties:
+        auto_accept:
+          type: boolean
         auto_print:
           type: boolean
         auto_receive:
@@ -4728,6 +4841,7 @@ components:
         - restaurant_id
         - station
         - auto_receive
+        - auto_accept
         - auto_print
         - notification_sound
         - warning_minutes
@@ -4859,6 +4973,8 @@ components:
     UpdateStationSettingRequest:
       additionalProperties: false
       properties:
+        auto_accept:
+          type: boolean
         auto_print:
           type: boolean
         auto_receive:
@@ -4873,6 +4989,7 @@ components:
           type: integer
       required:
         - auto_receive
+        - auto_accept
         - auto_print
         - notification_sound
         - warning_minutes
@@ -5295,6 +5412,37 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Non-fiscal receipt preview (fiscal invoicing is pending integration)
+      tags:
+        - billing
+  /api/v1/bills/{billId}/receipt-payload:
+    post:
+      operationId: getReceiptPayload
+      parameters:
+        - in: path
+          name: billId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GetReceiptPayloadRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReceiptPayloadDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Render a non-fiscal receipt as ESC/POS bytes for a local printer
       tags:
         - billing
   /api/v1/bills/{billId}/refunds:
@@ -5979,6 +6127,12 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelOrderItemRequest"
+        required: true
       responses:
         "200":
           content:
@@ -5992,7 +6146,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Cancel an order item before the bill is paid, updating KDS and bill
+      summary: Cancel a sent order item within 3 minutes using an administrator PIN
       tags:
         - orders
   /api/v1/order-items/{itemId}/hold:
@@ -8671,7 +8825,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Merge another open session into this one
+      summary: Merge another open session into this one without modifying existing orders
       tags:
         - tables
   /api/v1/sessions/{sessionId}/request-bill:
@@ -8697,6 +8851,37 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Mark a table session as bill requested
+      tags:
+        - tables
+  /api/v1/sessions/{sessionId}/separate:
+    post:
+      operationId: separateSession
+      parameters:
+        - in: path
+          name: sessionId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SeparateSessionRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDetailDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Separate a merged table back into its own session, moving selected bill items without modifying existing orders
       tags:
         - tables
   /api/v1/sessions/{sessionId}/transfer:

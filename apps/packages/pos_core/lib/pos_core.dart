@@ -5,6 +5,7 @@ export 'src/api/pos_socket.dart';
 export 'src/generated/api.dart'
     show ApiClient, ApiException, ErrorDetail, ErrorModel, HealthBody, SystemApi;
 export 'src/local/app_database.dart';
+export 'src/printing/device_printer.dart';
 export 'src/printing/print_worker.dart';
 export 'src/theme/pos_colors.dart';
 export 'src/util/json_utils.dart';
@@ -15,6 +16,7 @@ export 'src/widgets/pos_button.dart';
 export 'src/widgets/pos_card.dart';
 export 'src/widgets/pos_connection_indicator.dart';
 export 'src/widgets/pos_dialog.dart';
+export 'src/widgets/device_printer_dialog.dart';
 export 'src/widgets/pos_dropdown.dart';
 export 'src/widgets/pos_empty_state.dart';
 export 'src/widgets/pos_error_message.dart';

@@ -1340,6 +1340,11 @@ func (s *server) registerReservations(h huma.API) {
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
+			if _, err := q.GetMergedSessionByTable(ctx, tableID); err == nil {
+				return errConflict("Table " + table.Label + " is merged into another table. Separate the tables before seating a new party.")
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 			sess, err := q.CreateTableSession(ctx, sqlc.CreateTableSessionParams{
 				RestaurantID: rest.ID, TableID: tableID, GuestCount: current.PartySize,
 				OpenedBy: pgtype.UUID{Bytes: user.UserID, Valid: true},

@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Needed to connect to a Bluetooth BLE receipt printer.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>Needed to connect to a Bluetooth BLE receipt printer.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Needed to reach the in-store network printer and the local POS API.</string>
 	<key>NSAppTransportSecurity</key>

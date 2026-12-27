@@ -4,7 +4,7 @@ import 'package:pos_core/pos_core.dart';
 import '../state/admin_session.dart';
 import '../ui/ui_helpers.dart';
 
-const _roles = ['manager', 'waiter', 'cashier', 'kitchen', 'bar', 'kiosk'];
+const _roles = ['manager', 'waiter', 'kitchen', 'bar', 'kiosk'];
 
 class StaffPage extends StatefulWidget {
   const StaffPage({super.key, required this.session});
@@ -129,7 +129,7 @@ class _StaffPageState extends State<StaffPage> with AutoRefreshMixin<StaffPage> 
                             children: [
                               Expanded(
                                 child: DropdownButtonFormField<String>(
-                                  value: restaurants.any((r) => r['id'] == assignments[i]['restaurant_id'])
+                                  initialValue: restaurants.any((r) => r['id'] == assignments[i]['restaurant_id'])
                                       ? assignments[i]['restaurant_id'] as String
                                       : jsonString(restaurants.first, 'id'),
                                   isExpanded: true,
@@ -145,9 +145,15 @@ class _StaffPageState extends State<StaffPage> with AutoRefreshMixin<StaffPage> 
                               SizedBox(
                                 width: 130,
                                 child: DropdownButtonFormField<String>(
-                                  value: _roles.contains(assignments[i]['role']) ? assignments[i]['role'] as String : 'waiter',
+                                  initialValue: (_roles.contains(assignments[i]['role']) || assignments[i]['role'] == 'cashier')
+                                      ? assignments[i]['role'] as String
+                                      : 'waiter',
                                   decoration: const InputDecoration(labelText: 'Papel', isDense: true),
-                                  items: [for (final role in _roles) DropdownMenuItem(value: role, child: Text(role))],
+                                  items: [
+                                    for (final role in _roles) DropdownMenuItem(value: role, child: Text(role)),
+                                    if (assignments[i]['role'] == 'cashier')
+                                      const DropdownMenuItem(value: 'cashier', child: Text('cashier')),
+                                  ],
                                   onChanged: (v) => setLocal(() => assignments[i]['role'] = v ?? 'waiter'),
                                 ),
                               ),
@@ -208,7 +214,7 @@ class _StaffPageState extends State<StaffPage> with AutoRefreshMixin<StaffPage> 
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Equipa atualizada.');
       await _load();
     }
@@ -219,7 +225,7 @@ class _StaffPageState extends State<StaffPage> with AutoRefreshMixin<StaffPage> 
       await widget.session.api.putJson('/api/v1/staff/${member['id']}/active', body: {'active': active});
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 

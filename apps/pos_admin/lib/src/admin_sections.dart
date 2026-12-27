@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 /// Navigation sections of the Admin app.
 enum AdminSection {
   overview(label: 'Dashboard', icon: Icons.dashboard_outlined, selectedIcon: Icons.dashboard_rounded),
+  waiter(label: 'Sala & Caixa', icon: Icons.room_service_outlined, selectedIcon: Icons.room_service_rounded),
+  kitchen(label: 'Cozinha', icon: Icons.soup_kitchen_outlined, selectedIcon: Icons.soup_kitchen_rounded),
+  bar(label: 'Bar', icon: Icons.local_bar_outlined, selectedIcon: Icons.local_bar_rounded),
   restaurants(label: 'Restaurantes', icon: Icons.storefront_outlined, selectedIcon: Icons.storefront_rounded),
   menus(label: 'Menus', icon: Icons.restaurant_menu_outlined, selectedIcon: Icons.restaurant_menu_rounded),
   tables(label: 'Mesas e QR', icon: Icons.table_restaurant_outlined, selectedIcon: Icons.table_restaurant_rounded),

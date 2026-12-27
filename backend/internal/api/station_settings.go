@@ -18,6 +18,7 @@ type stationSettingDTO struct {
 	RestaurantID      string    `json:"restaurant_id"`
 	Station           string    `json:"station"`
 	AutoReceive       bool      `json:"auto_receive"`
+	AutoAccept        bool      `json:"auto_accept"`
 	AutoPrint         bool      `json:"auto_print"`
 	NotificationSound string    `json:"notification_sound"`
 	WarningMinutes    int       `json:"warning_minutes"`
@@ -36,6 +37,7 @@ func defaultStationSetting(restID uuid.UUID, station string) sqlc.StationSetting
 		RestaurantID:      restID,
 		Station:           station,
 		AutoReceive:       true,
+		AutoAccept:        false,
 		AutoPrint:         true,
 		NotificationSound: "alert",
 		WarningMinutes:    10,
@@ -48,6 +50,7 @@ func toStationSettingDTO(s sqlc.StationSetting) stationSettingDTO {
 		RestaurantID:      s.RestaurantID.String(),
 		Station:           s.Station,
 		AutoReceive:       s.AutoReceive,
+		AutoAccept:        s.AutoAccept,
 		AutoPrint:         s.AutoPrint,
 		NotificationSound: s.NotificationSound,
 		WarningMinutes:    int(s.WarningMinutes),
@@ -101,24 +104,39 @@ func createKdsTicketForStation(ctx context.Context, q *sqlc.Queries, restID, ord
 	if err != nil {
 		return sqlc.KdsTicket{}, err
 	}
-	if setting.AutoReceive {
-		return ticket, nil
+	if !setting.AutoReceive {
+		if err := q.SetTicketItemsHeld(ctx, sqlc.SetTicketItemsHeldParams{
+			OrderID: orderID, Station: station, Held: true,
+		}); err != nil {
+			return sqlc.KdsTicket{}, err
+		}
+		return q.SetTicketHeld(ctx, sqlc.SetTicketHeldParams{ID: ticket.ID, Held: true})
 	}
-	if err := q.SetTicketItemsHeld(ctx, sqlc.SetTicketItemsHeldParams{
-		OrderID: orderID, Station: station, Held: true,
-	}); err != nil {
-		return sqlc.KdsTicket{}, err
+	if setting.AutoAccept {
+		return q.SetTicketStatus(ctx, sqlc.SetTicketStatusParams{ID: ticket.ID, Status: "acknowledged"})
 	}
-	return q.SetTicketHeld(ctx, sqlc.SetTicketHeldParams{ID: ticket.ID, Held: true})
+	return ticket, nil
 }
 
 type stationSettingInput struct {
 	Station           string `json:"station"`
 	AutoReceive       bool   `json:"auto_receive"`
+	AutoAccept        bool   `json:"auto_accept"`
 	AutoPrint         bool   `json:"auto_print"`
 	NotificationSound string `json:"notification_sound"`
 	WarningMinutes    int    `json:"warning_minutes"`
 	CriticalMinutes   int    `json:"critical_minutes"`
+}
+
+func stationManageRoles(station string) []string {
+	switch station {
+	case "kitchen":
+		return []string{"kitchen", "manager"}
+	case "bar":
+		return []string{"bar", "manager"}
+	default:
+		return adminRole
+	}
 }
 
 func (s *server) registerStationSettings(h huma.API) {
@@ -172,6 +190,7 @@ func (s *server) registerStationSettings(h huma.API) {
 		Station      string `path:"station"`
 		Body         struct {
 			AutoReceive       bool   `json:"auto_receive"`
+			AutoAccept        bool   `json:"auto_accept"`
 			AutoPrint         bool   `json:"auto_print"`
 			NotificationSound string `json:"notification_sound"`
 			WarningMinutes    int    `json:"warning_minutes"`
@@ -186,12 +205,11 @@ func (s *server) registerStationSettings(h huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, restID, adminRole...); err != nil {
-			return nil, err
-		}
+		stationKey := strings.ToLower(strings.TrimSpace(input.Station))
 		body := stationSettingInput{
-			Station:           strings.ToLower(strings.TrimSpace(input.Station)),
+			Station:           stationKey,
 			AutoReceive:       input.Body.AutoReceive,
+			AutoAccept:        input.Body.AutoAccept,
 			AutoPrint:         input.Body.AutoPrint,
 			NotificationSound: strings.ToLower(strings.TrimSpace(input.Body.NotificationSound)),
 			WarningMinutes:    input.Body.WarningMinutes,
@@ -203,10 +221,14 @@ func (s *server) registerStationSettings(h huma.API) {
 		if err := validateStationSetting(body); err != nil {
 			return nil, errUnprocessable(err.Error())
 		}
+		if _, err := s.authorizeRestaurant(ctx, user, restID, stationManageRoles(stationKey)...); err != nil {
+			return nil, err
+		}
 		row, err := s.q.UpsertStationSetting(ctx, sqlc.UpsertStationSettingParams{
 			RestaurantID:      restID,
 			Station:           body.Station,
 			AutoReceive:       body.AutoReceive,
+			AutoAccept:        body.AutoAccept,
 			AutoPrint:         body.AutoPrint,
 			NotificationSound: body.NotificationSound,
 			WarningMinutes:    int32(body.WarningMinutes),

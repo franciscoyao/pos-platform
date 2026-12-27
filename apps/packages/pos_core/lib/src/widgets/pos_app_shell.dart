@@ -18,6 +18,7 @@ class PosAppShell extends StatelessWidget {
     this.brandIcon = Icons.storefront_rounded,
     this.appBarTitle,
     this.actions = const [],
+    this.sidebarHeader,
     this.footer,
   });
 
@@ -34,6 +35,9 @@ class PosAppShell extends StatelessWidget {
 
   /// Extra app bar actions shown on compact layouts.
   final List<Widget> actions;
+
+  /// Optional widget shown at the top of the sidebar (desktop and drawer).
+  final Widget? sidebarHeader;
   final Widget? footer;
 
   @override
@@ -53,13 +57,11 @@ class PosAppShell extends StatelessWidget {
                   destinations: destinations,
                   selectedIndex: selectedIndex,
                   onSelected: onSelected,
+                  header: sidebarHeader,
                   footer: footer,
                 ),
                 Expanded(
-                  child: ColoredBox(
-                    color: PosColors.background,
-                    child: body,
-                  ),
+                  child: ColoredBox(color: PosColors.background, child: body),
                 ),
               ],
             ),
@@ -89,6 +91,7 @@ class PosAppShell extends StatelessWidget {
                   Navigator.of(drawerContext).pop();
                   onSelected(index);
                 },
+                header: sidebarHeader,
                 footer: footer,
               ),
             ),

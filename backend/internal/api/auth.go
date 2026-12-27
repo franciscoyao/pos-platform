@@ -191,6 +191,39 @@ func hashPIN(pin string) (string, error) {
 	return argon2id.CreateHash(strings.TrimSpace(pin), argon2id.DefaultParams)
 }
 
+func (s *server) verifyRestaurantAdminPIN(ctx context.Context, rest *sqlc.Restaurant, rawPIN string) (bool, error) {
+	pin := strings.TrimSpace(rawPIN)
+	if pin == "" {
+		return false, nil
+	}
+	memberships, err := s.q.ListMembershipsByRestaurant(ctx, rest.ID)
+	if err != nil {
+		return false, err
+	}
+	adminIDs := map[uuid.UUID]bool{}
+	for _, m := range memberships {
+		if m.Role == "owner" || m.Role == "manager" {
+			adminIDs[m.UserID] = true
+		}
+	}
+	users, err := s.q.ListUsersByOrganization(ctx, rest.OrganizationID)
+	if err != nil {
+		return false, err
+	}
+	for _, u := range users {
+		if !u.Active {
+			continue
+		}
+		if !u.IsOwner && !adminIDs[u.ID] {
+			continue
+		}
+		if verifyPIN(pin, u.PinHash) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func verifyPIN(pin, hash string) bool {
 	match, err := argon2id.ComparePasswordAndHash(strings.TrimSpace(pin), hash)
 	return err == nil && match
@@ -634,32 +667,14 @@ func (s *server) registerSetupAndAuth(h huma.API) {
 		if pin == "" {
 			return nil, errUnprocessable("pin is required")
 		}
-		memberships, err := s.q.ListMembershipsByRestaurant(ctx, rest.ID)
+		valid, err := s.verifyRestaurantAdminPIN(ctx, rest, pin)
 		if err != nil {
 			return nil, errInternal(err)
 		}
-		adminIDs := map[uuid.UUID]bool{}
-		for _, m := range memberships {
-			if m.Role == "owner" || m.Role == "manager" {
-				adminIDs[m.UserID] = true
-			}
+		if !valid {
+			return nil, errForbidden("Invalid administrator PIN.")
 		}
-		users, err := s.q.ListUsersByOrganization(ctx, rest.OrganizationID)
-		if err != nil {
-			return nil, errInternal(err)
-		}
-		for _, u := range users {
-			if !u.Active {
-				continue
-			}
-			if !u.IsOwner && !adminIDs[u.ID] {
-				continue
-			}
-			if verifyPIN(pin, u.PinHash) {
-				return &struct{ Body adminPinResult }{Body: adminPinResult{Valid: true}}, nil
-			}
-		}
-		return nil, errForbidden("Invalid administrator PIN.")
+		return &struct{ Body adminPinResult }{Body: adminPinResult{Valid: true}}, nil
 	})
 }
 

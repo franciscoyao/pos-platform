@@ -698,7 +698,7 @@ class _RestaurantsPageState extends State<RestaurantsPage>
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Restaurante guardado.');
       await _loadDetail();
     }
@@ -788,7 +788,7 @@ class _RestaurantsPageState extends State<RestaurantsPage>
               children: [
                 if (error != null) PosErrorMessage(message: error!),
                 DropdownButtonFormField<String>(
-                  value: service,
+                  initialValue: service,
                   decoration: const InputDecoration(
                     labelText: 'Serviço',
                     isDense: true,
@@ -962,7 +962,7 @@ class _RestaurantsPageState extends State<RestaurantsPage>
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Horário atualizado.');
       await _loadDetail();
     }
@@ -989,7 +989,7 @@ class _RestaurantsPageState extends State<RestaurantsPage>
               children: [
                 if (error != null) PosErrorMessage(message: error!),
                 DropdownButtonFormField<String>(
-                  value: service,
+                  initialValue: service,
                   decoration: const InputDecoration(
                     labelText: 'Serviço',
                     isDense: true,
@@ -1055,7 +1055,7 @@ class _RestaurantsPageState extends State<RestaurantsPage>
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       if (!mounted) return;
       showSnack(context, 'Pausa temporária criada.');
       await _loadDetail();
@@ -1246,7 +1246,7 @@ class _RestaurantsPageState extends State<RestaurantsPage>
                   ),
                   labeledField(label: 'Motivo', controller: reason),
                   DropdownButtonFormField<String>(
-                    value: service,
+                    initialValue: service,
                     decoration: const InputDecoration(
                       labelText: 'Serviço',
                       isDense: true,
@@ -1385,7 +1385,7 @@ class _RestaurantsPageState extends State<RestaurantsPage>
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Exceção guardada.');
       await _loadDetail();
     }
@@ -1557,9 +1557,9 @@ class _RestaurantsPageState extends State<RestaurantsPage>
       );
       await widget.session.refreshRestaurants();
       await _loadDetail();
-      showSnack(context, 'Restaurante arquivado.');
+      if (mounted) showSnack(context, 'Restaurante arquivado.');
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -1579,9 +1579,9 @@ class _RestaurantsPageState extends State<RestaurantsPage>
       await widget.session.selectRestaurant(jsonString(r, 'id'));
       await widget.session.refreshRestaurants();
       await _loadDetail();
-      showSnack(context, 'Restaurante restaurado.');
+      if (mounted) showSnack(context, 'Restaurante restaurado.');
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 

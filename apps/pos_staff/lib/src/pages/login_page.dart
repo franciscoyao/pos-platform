@@ -1,8 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pos_core/ops.dart';
 import 'package:pos_core/pos_core.dart';
-
-import '../state/staff_session.dart';
-import '../ui/staff_helpers.dart';
 
 class StaffLoginPage extends StatefulWidget {
   const StaffLoginPage({super.key, required this.session});
@@ -57,7 +55,10 @@ class _StaffLoginPageState extends State<StaffLoginPage> {
                     if (widget.session.loginError != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
-                        child: PosErrorMessage(message: widget.session.loginError!),
+                        child: PosErrorMessage(
+                          title: widget.session.loginError == StaffSession.managerLoginError ? 'Acesso restrito' : 'Não foi possível entrar',
+                          message: widget.session.loginError!,
+                        ),
                       ),
                     labeledField(label: 'Email', controller: _email, keyboardType: TextInputType.emailAddress),
                     labeledField(label: 'PIN', controller: _pin, keyboardType: TextInputType.number),

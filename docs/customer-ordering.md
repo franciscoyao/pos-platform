@@ -1,16 +1,15 @@
-# Customer websites, takeaway, kiosk ordering, QR ordering and table reservations (Phases 9–11, 16–17)
+# Customer websites, takeaway, kiosk ordering, QR ordering and table reservations
 
-Phases 9–11 added the public, mobile-first restaurant websites; Phase 16 split
-them into two independent apps, `web/brasa-de-miraflores` and
-`web/brasa-quente`, with the Go API + Flutter Admin/Staff flows behind them.
-Menus are served directly from current live rows (Phase 17), and the Flutter
-Staff kiosk is a dedicated `kiosk`-role terminal that submits the same public
-takeaway order endpoint. Payments remain strictly in-store: the website and
+The public, mobile-first restaurant websites are split into two independent
+apps, `web/brasa-de-miraflores` and `web/brasa-quente`, with the Go API +
+Flutter Admin/Staff flows behind them. Menus are served directly from current
+live rows, and the Flutter Staff kiosk is a dedicated `kiosk`-role terminal
+that submits the same public takeaway order endpoint. Payments remain strictly in-store: the website and
 kiosk never process online payments or collect card details.
 
 ## Stack and structure
 
-- `web/brasa-de-miraflores` and `web/brasa-quente`: independent React 19, React Router 7, TypeScript 5, Vite 6, Tailwind CSS 4 apps. Each has its own `site.ts` (slug, base path, restaurant name, brand), filters the public restaurant list to its restaurant, builds to its own `dist/` and is served by Caddy under `/brasa-de-miraflores/` and `/brasa-quente/`.
+- `web/brasa-de-miraflores` and `web/brasa-quente`: independent React 19, React Router 7, TypeScript 7, Vite 8, Tailwind CSS 4 apps. Each has its own `site.ts` (slug, base path, restaurant name, brand), filters the public restaurant list to its restaurant, builds to its own `dist/` and is served by Caddy under `/brasa-de-miraflores/` and `/brasa-quente/`.
 - `backend/internal/api/customer.go`: public catalogue, pickup slots, takeaway
   ordering/tracking and authenticated staff acceptance/collection.
 - `backend/internal/api/qr_ordering.go`: public QR table resolution, QR round
@@ -26,6 +25,8 @@ kiosk never process online payments or collect card details.
 - `backend/db/migrations/00019_add_kiosk_role.sql`: `kiosk` role on restaurant
   memberships.
 - `backend/db/migrations/00020_add_customer_nif.sql`: customer NIF on orders.
+- `backend/db/migrations/00021_kds_auto_accept.sql`: KDS auto-accept setting.
+- `backend/db/migrations/00022_order_merged_from.sql` / `00023_drop_order_merged_from.sql`: temporary merge marker added then removed; merge/separate does not rewrite orders.
 - `backend/db/migrations/00009_qr_table_ordering.sql`: index on
   `order_events (session_id, id)` for public session event replay.
 - `backend/db/migrations/00010_table_reservations.sql`: reservation settings on
@@ -43,7 +44,8 @@ kiosk never process online payments or collect card details.
   compareceu), the **Takeaway online** tab in Cashier, and the dedicated
   **Quiosque** login for the `kiosk` role (PT/EN start screen, idle return,
   admin PIN controls, optional email/NIF checkout, local LAN/Bluetooth/USB
-  customer ticket printing).
+  customer ticket printing through the platform transports listed in
+  [printing.md](printing.md)).
 
 ## Takeaway customer flow (Phase 9)
 
@@ -93,9 +95,10 @@ takeaway endpoints as the website:
 4. **Confirmation:** shows the order reference, pickup time and total, payment
    at the counter, and the print status with a retry action if printing failed.
    **Novo pedido** returns to the menu.
-5. **Printing:** if a printer is configured locally (LAN/Bluetooth/USB, 80/58 mm,
-   auto-print on), the customer ESC/POS CP858 ticket is auto-printed after
-   submission. See [printing.md](printing.md).
+5. **Printing:** if a printer is configured locally (LAN on every platform;
+   Bluetooth/USB via the platform `pos_staff/printer` channel, with iOS limited
+   to LAN and Bluetooth BLE; 80/58 mm, auto-print on), the customer ESC/POS
+   CP858 ticket is auto-printed after submission. See [printing.md](printing.md).
 6. **Admin PIN:** **Sair** and **Impressora** require an owner/manager PIN via
    `POST /api/v1/restaurants/{restaurantId}/verify-admin-pin`; a valid PIN is
    needed to sign out or change printer settings.
@@ -386,7 +389,7 @@ it removes published DB/API ports and serves the sites over HTTPS through Caddy.
 
 ## Local verification on a Linux PC/server
 
-1. Install Node.js 20+ (`node --version`, `npm --version`) and Docker Engine +
+1. Install Node.js `^20.19.0 || >=22.12.0` (`node --version`, `npm --version`) and Docker Engine +
    Compose plugin.
 2. From the repository root:
 
@@ -398,7 +401,7 @@ it removes published DB/API ports and serves the sites over HTTPS through Caddy.
    For a LAN-only test keep `SITE_ADDRESS=:80` in `.env` and browse to the
    server IP. For HTTPS set a real domain in `SITE_ADDRESS`; Caddy obtains and
    renews certificates automatically (ports 80/443 reachable).
-3. Verify with the same `curl` checks above. Automated tests were removed from the repository; run the browser/API manual checks and exercise the staff flow from the Flutter apps pointing at `http://<server-ip>:8080` (or through Caddy on port 80).
+3. Verify with the same `curl` checks above, run the browser/API manual checks, and exercise the staff flow from the Flutter apps pointing at `http://<server-ip>:8080` (or through Caddy on port 80).
 4. **Real QR phone check on the LAN:** generate/print a table QR while
    `SITE_ADDRESS` points at the LAN IP/local hostname reachable by the phone
    (the QR embeds the configured public base URL). Scan with the phone camera,

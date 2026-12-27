@@ -13,6 +13,7 @@ part of pos_core_api;
 class PaymentDTO {
   /// Returns a new [PaymentDTO] instance.
   PaymentDTO({
+    this.allocations = const [],
     required this.amountCents,
     required this.billId,
     required this.changeCents,
@@ -30,6 +31,8 @@ class PaymentDTO {
     this.tableLabel,
     required this.tenderedCents,
   });
+
+  List<PaymentAllocationDTO>? allocations;
 
   int amountCents;
 
@@ -77,6 +80,7 @@ class PaymentDTO {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is PaymentDTO &&
+    _deepEquality.equals(other.allocations, allocations) &&
     other.amountCents == amountCents &&
     other.billId == billId &&
     other.changeCents == changeCents &&
@@ -97,6 +101,7 @@ class PaymentDTO {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (allocations == null ? 0 : allocations!.hashCode) +
     (amountCents.hashCode) +
     (billId.hashCode) +
     (changeCents.hashCode) +
@@ -115,10 +120,15 @@ class PaymentDTO {
     (tenderedCents == null ? 0 : tenderedCents!.hashCode);
 
   @override
-  String toString() => 'PaymentDTO[amountCents=$amountCents, billId=$billId, changeCents=$changeCents, createdAt=$createdAt, createdBy=$createdBy, createdByName=$createdByName, id=$id, method=$method, reference=$reference, refundableCents=$refundableCents, refundedCents=$refundedCents, restaurantId=$restaurantId, sessionId=$sessionId, shiftId=$shiftId, tableLabel=$tableLabel, tenderedCents=$tenderedCents]';
+  String toString() => 'PaymentDTO[allocations=$allocations, amountCents=$amountCents, billId=$billId, changeCents=$changeCents, createdAt=$createdAt, createdBy=$createdBy, createdByName=$createdByName, id=$id, method=$method, reference=$reference, refundableCents=$refundableCents, refundedCents=$refundedCents, restaurantId=$restaurantId, sessionId=$sessionId, shiftId=$shiftId, tableLabel=$tableLabel, tenderedCents=$tenderedCents]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+    if (this.allocations != null) {
+      json[r'allocations'] = this.allocations;
+    } else {
+      json[r'allocations'] = null;
+    }
       json[r'amount_cents'] = this.amountCents;
       json[r'bill_id'] = this.billId;
       json[r'change_cents'] = this.changeCents;
@@ -201,6 +211,7 @@ class PaymentDTO {
       }());
 
       return PaymentDTO(
+        allocations: PaymentAllocationDTO.listFromJson(json[r'allocations']),
         amountCents: mapValueOfType<int>(json, r'amount_cents')!,
         billId: mapValueOfType<String>(json, r'bill_id')!,
         changeCents: mapValueOfType<int>(json, r'change_cents')!,

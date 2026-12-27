@@ -20,7 +20,7 @@ deploy/
 ## Server prerequisites
 
 - Linux x86-64 or ARM64 server with Docker Engine and Docker Compose v2.24+ (for `!reset`).
-- Node.js 20+ and npm to build the two static customer websites.
+- Node.js `^20.19.0 || >=22.12.0` and npm to build the two static customer websites.
 - DNS `A`/`AAAA` record for your domain pointing to the server.
 - Inbound firewall open only for `80/tcp` and `443/tcp` (plus SSH restricted to your admin address).
 
@@ -48,7 +48,7 @@ docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml ps
 docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml logs -f --tail=100
 ```
 
-Open the two websites and `/api/docs` through the HTTPS domain. Caddy obtains and renews certificates automatically; certificate data lives in the `pos-platform_caddy_data` volume.
+Open the two websites and `/api/docs` through the HTTPS domain. Caddy obtains and renews certificates automatically; certificate data lives in the `pos-platform_caddy_data` volume. The 128-path OpenAPI document is at `/api/openapi.json` and `/api/openapi.yaml`.
 
 ## Updates
 
@@ -86,4 +86,5 @@ docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml down
 - [ ] `deploy-prod.sh` completed and health/site checks pass.
 - [ ] Backups are scheduled and copied off-server.
 - [ ] Admin/Staff apps point at the HTTPS API address (`API_BASE_URL` dart-define or login setting).
-- [ ] Kiosk tablets can reach the HTTPS API and, for local ticket printing, their LAN/Bluetooth/USB printer (configured on the device behind the owner/manager admin PIN; no cloud printer access).
+- [ ] Kiosk tablets and waiter devices can reach the HTTPS API and, for local printing, their LAN/Bluetooth/USB printer (kiosk configured on-device behind the owner/manager admin PIN; waiter configured per restaurant in **Ajustes → Impressora**; no cloud printer access).
+- [ ] Platform printer prerequisites checked: Android Bluetooth/USB permissions, iOS Bluetooth BLE (no direct USB) and local-network permission, macOS/Linux CUPS queues, Windows installed queues or paired Bluetooth COM ports, Linux `/dev/usb/lp*` or BlueZ RFCOMM as needed.

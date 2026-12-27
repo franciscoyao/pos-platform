@@ -82,6 +82,6 @@ The system UI font stack (San Francisco on Apple devices, Roboto on Android, Seg
 
 ## Application
 
-- **Phase 2:** `pos_core` provides `PosTheme.light()`, tokens and widgets; `pos_admin` and the station screens of `pos_staff` (Waiter, Kitchen/Bar, Cashier) use them.
+- **Phase 2:** `pos_core` provides `PosTheme.light()`, tokens and widgets; `pos_admin` and the shared station screens (Waiter, Kitchen/Bar, Cashier) used by both `pos_admin` and `pos_staff` use them.
 - **Customer websites and kiosk:** `web/brasa-de-miraflores` and `web/brasa-quente` share a warm cream `#FFF7EA` surface, tomato-red `#C1121F` headline/CTA accents, orange/amber highlights, olive accents, rounded cards and pill CTAs, with each restaurant's logo, hero and gallery photos bundled as fixed assets. The Staff kiosk (**Quiosque**, `apps/pos_staff/lib/src/pages/kiosk_page.dart`) mirrors that visual language with its own `_K` palette (cream `#FFF7EA`, red `#C1121F`, espresso `#1B1714`, amber/gold highlights, warm brown text, soft tile lines) and large touch-first cards/CTAs so the ordering flow feels like the customer website.
 - **Later phases:** new Admin/station screens compose the shared `pos_core` widgets; the customer sites and kiosk keep their restaurant-branded warm palette. Both surfaces always state that payment is at the restaurant and never present online checkout.

@@ -111,6 +111,22 @@ func (q *Queries) CountOrdersBySession(ctx context.Context, sessionID pgtype.UUI
 	return column_1, err
 }
 
+const countOrdersBySessionWithMerged = `-- name: CountOrdersBySessionWithMerged :one
+SELECT count(*)::bigint FROM orders o
+WHERE o.session_id = $1
+   OR o.session_id IN (
+       SELECT s.id FROM table_sessions s
+       WHERE s.merged_into_session_id = $1 AND s.status = 'merged'
+   )
+`
+
+func (q *Queries) CountOrdersBySessionWithMerged(ctx context.Context, sessionID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countOrdersBySessionWithMerged, sessionID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countTicketItemsActive = `-- name: CountTicketItemsActive :one
 SELECT count(*)::bigint FROM order_items
 WHERE order_id = $1 AND station = $2 AND status <> 'cancelled'
@@ -518,6 +534,31 @@ func (q *Queries) GetLatestEventID(ctx context.Context, restaurantID uuid.UUID) 
 	return latest_id, err
 }
 
+const getMergedSessionByTable = `-- name: GetMergedSessionByTable :one
+SELECT id, restaurant_id, table_id, status, guest_count, opened_by, opened_at, closed_at, merged_into_session_id, updated_at FROM table_sessions
+WHERE table_id = $1 AND status = 'merged' AND merged_into_session_id IS NOT NULL
+ORDER BY opened_at DESC
+LIMIT 1
+`
+
+func (q *Queries) GetMergedSessionByTable(ctx context.Context, tableID uuid.UUID) (TableSession, error) {
+	row := q.db.QueryRow(ctx, getMergedSessionByTable, tableID)
+	var i TableSession
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.TableID,
+		&i.Status,
+		&i.GuestCount,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.MergedIntoSessionID,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getOrder = `-- name: GetOrder :one
 SELECT id, restaurant_id, session_id, table_id, type, round_number, submission_id, created_by, pickup_number, notes, created_at, updated_at, channel, customer_name, customer_phone, pickup_at, public_ref, status, rejection_reason, accepted_at, collected_at, customer_email, customer_nif FROM orders WHERE id = $1
 `
@@ -774,8 +815,11 @@ func (q *Queries) GetTicketByOrderStation(ctx context.Context, arg GetTicketByOr
 }
 
 const insertOrderEvent = `-- name: InsertOrderEvent :one
+WITH event_lock AS (
+    SELECT pg_advisory_xact_lock(hashtext('events:' || $1::uuid::text))
+)
 INSERT INTO order_events (restaurant_id, type, order_id, session_id, payload)
-VALUES ($1, $2, $3, $4, $5)
+SELECT $1, $2, $3, $4, $5 FROM event_lock
 RETURNING id, restaurant_id, type, order_id, session_id, payload, created_at
 `
 
@@ -1044,6 +1088,100 @@ func (q *Queries) ListEventsAfter(ctx context.Context, arg ListEventsAfterParams
 			&i.SessionID,
 			&i.Payload,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMergedSessionsByRestaurant = `-- name: ListMergedSessionsByRestaurant :many
+SELECT s.id, s.table_id, t.label AS table_label, s.guest_count, s.merged_into_session_id,
+       mt.label AS merged_into_table_label
+FROM table_sessions s
+JOIN dining_tables t ON t.id = s.table_id
+JOIN table_sessions ms ON ms.id = s.merged_into_session_id AND ms.status IN ('open', 'bill_requested')
+JOIN dining_tables mt ON mt.id = ms.table_id
+WHERE s.restaurant_id = $1 AND s.status = 'merged'
+ORDER BY s.opened_at, s.id
+`
+
+type ListMergedSessionsByRestaurantRow struct {
+	ID                   uuid.UUID   `json:"id"`
+	TableID              uuid.UUID   `json:"table_id"`
+	TableLabel           string      `json:"table_label"`
+	GuestCount           int32       `json:"guest_count"`
+	MergedIntoSessionID  pgtype.UUID `json:"merged_into_session_id"`
+	MergedIntoTableLabel string      `json:"merged_into_table_label"`
+}
+
+func (q *Queries) ListMergedSessionsByRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]ListMergedSessionsByRestaurantRow, error) {
+	rows, err := q.db.Query(ctx, listMergedSessionsByRestaurant, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMergedSessionsByRestaurantRow{}
+	for rows.Next() {
+		var i ListMergedSessionsByRestaurantRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TableID,
+			&i.TableLabel,
+			&i.GuestCount,
+			&i.MergedIntoSessionID,
+			&i.MergedIntoTableLabel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMergedSessionsByTarget = `-- name: ListMergedSessionsByTarget :many
+SELECT s.id, s.table_id, t.label AS table_label, s.guest_count, s.status, s.opened_at,
+       (SELECT count(*)::bigint FROM orders o WHERE o.session_id = s.id) AS order_count
+FROM table_sessions s
+JOIN dining_tables t ON t.id = s.table_id
+WHERE s.merged_into_session_id = $1 AND s.status = 'merged'
+ORDER BY t.label, s.opened_at
+`
+
+type ListMergedSessionsByTargetRow struct {
+	ID         uuid.UUID `json:"id"`
+	TableID    uuid.UUID `json:"table_id"`
+	TableLabel string    `json:"table_label"`
+	GuestCount int32     `json:"guest_count"`
+	Status     string    `json:"status"`
+	OpenedAt   time.Time `json:"opened_at"`
+	OrderCount int64     `json:"order_count"`
+}
+
+func (q *Queries) ListMergedSessionsByTarget(ctx context.Context, targetSessionID pgtype.UUID) ([]ListMergedSessionsByTargetRow, error) {
+	rows, err := q.db.Query(ctx, listMergedSessionsByTarget, targetSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMergedSessionsByTargetRow{}
+	for rows.Next() {
+		var i ListMergedSessionsByTargetRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TableID,
+			&i.TableLabel,
+			&i.GuestCount,
+			&i.Status,
+			&i.OpenedAt,
+			&i.OrderCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1404,6 +1542,60 @@ func (q *Queries) ListOrdersBySession(ctx context.Context, sessionID pgtype.UUID
 	return items, nil
 }
 
+const listOrdersBySessionWithMerged = `-- name: ListOrdersBySessionWithMerged :many
+SELECT o.id, o.restaurant_id, o.session_id, o.table_id, o.type, o.round_number, o.submission_id, o.created_by, o.pickup_number, o.notes, o.created_at, o.updated_at, o.channel, o.customer_name, o.customer_phone, o.pickup_at, o.public_ref, o.status, o.rejection_reason, o.accepted_at, o.collected_at, o.customer_email, o.customer_nif FROM orders o
+WHERE o.session_id = $1
+   OR o.session_id IN (
+       SELECT s.id FROM table_sessions s
+       WHERE s.merged_into_session_id = $1 AND s.status = 'merged'
+   )
+ORDER BY o.created_at, o.id
+`
+
+func (q *Queries) ListOrdersBySessionWithMerged(ctx context.Context, sessionID pgtype.UUID) ([]Order, error) {
+	rows, err := q.db.Query(ctx, listOrdersBySessionWithMerged, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Order{}
+	for rows.Next() {
+		var i Order
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.SessionID,
+			&i.TableID,
+			&i.Type,
+			&i.RoundNumber,
+			&i.SubmissionID,
+			&i.CreatedBy,
+			&i.PickupNumber,
+			&i.Notes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Channel,
+			&i.CustomerName,
+			&i.CustomerPhone,
+			&i.PickupAt,
+			&i.PublicRef,
+			&i.Status,
+			&i.RejectionReason,
+			&i.AcceptedAt,
+			&i.CollectedAt,
+			&i.CustomerEmail,
+			&i.CustomerNif,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTicketsByOrder = `-- name: ListTicketsByOrder :many
 SELECT id, restaurant_id, order_id, station, status, acknowledged_at, started_at, ready_at, completed_at, created_at, updated_at, held, held_at FROM kds_tickets WHERE order_id = $1 ORDER BY station
 `
@@ -1571,6 +1763,36 @@ func (q *Queries) NextPickupNumber(ctx context.Context, restaurantID uuid.UUID) 
 	var next_number int32
 	err := row.Scan(&next_number)
 	return next_number, err
+}
+
+const reactivateMergedSession = `-- name: ReactivateMergedSession :one
+UPDATE table_sessions
+SET status = $2, merged_into_session_id = NULL, closed_at = NULL, updated_at = now()
+WHERE id = $1
+RETURNING id, restaurant_id, table_id, status, guest_count, opened_by, opened_at, closed_at, merged_into_session_id, updated_at
+`
+
+type ReactivateMergedSessionParams struct {
+	ID     uuid.UUID `json:"id"`
+	Status string    `json:"status"`
+}
+
+func (q *Queries) ReactivateMergedSession(ctx context.Context, arg ReactivateMergedSessionParams) (TableSession, error) {
+	row := q.db.QueryRow(ctx, reactivateMergedSession, arg.ID, arg.Status)
+	var i TableSession
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.TableID,
+		&i.Status,
+		&i.GuestCount,
+		&i.OpenedBy,
+		&i.OpenedAt,
+		&i.ClosedAt,
+		&i.MergedIntoSessionID,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const recallTicket = `-- name: RecallTicket :one

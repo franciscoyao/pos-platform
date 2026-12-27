@@ -105,7 +105,7 @@ func (s *server) publicQRSessionSnapshot(ctx context.Context, q *sqlc.Queries, r
 	if err != nil {
 		return publicQRSessionDTO{}, err
 	}
-	orders, err := q.ListOrdersBySession(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
+	orders, err := q.ListOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
 	if err != nil {
 		return publicQRSessionDTO{}, err
 	}
@@ -193,6 +193,19 @@ func (s *server) registerPublicQR(h huma.API) {
 			},
 		}
 		session, err := s.q.GetActiveSessionByTable(ctx, table.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Guests seated at a table merged into another still order into the target session.
+			merged, merr := s.q.GetMergedSessionByTable(ctx, table.ID)
+			if merr == nil && merged.MergedIntoSessionID.Valid {
+				target, terr := s.q.GetSession(ctx, optionalUUID(merged.MergedIntoSessionID))
+				if terr == nil && target.RestaurantID == rest.ID && (target.Status == "open" || target.Status == "bill_requested") {
+					session = target
+					err = nil
+				}
+			} else if merr != nil && !errors.Is(merr, pgx.ErrNoRows) {
+				return nil, errInternal(merr)
+			}
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			out.RequiresStaffOpen = true
 		} else if err != nil {
@@ -364,6 +377,23 @@ func (s *server) registerPublicQR(h huma.API) {
 	})
 }
 
+func qrSessionMatchesTable(ctx context.Context, q *sqlc.Queries, session sqlc.TableSession, restID, tableID uuid.UUID) (bool, error) {
+	if session.RestaurantID != restID {
+		return false, nil
+	}
+	if session.TableID == tableID {
+		return true, nil
+	}
+	merged, err := q.GetMergedSessionByTable(ctx, tableID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return merged.MergedIntoSessionID.Valid && optionalUUID(merged.MergedIntoSessionID) == session.ID, nil
+}
+
 func (s *server) submitPublicQROrder(ctx context.Context, rest sqlc.Restaurant, table sqlc.DiningTable, body publicQROrderBody) (submittedPublicOrder, error) {
 	submissionID, err := uuid.Parse(strings.TrimSpace(body.SubmissionID))
 	if err != nil {
@@ -385,7 +415,11 @@ func (s *server) submitPublicQROrder(ctx context.Context, rest sqlc.Restaurant, 
 	if err != nil {
 		return submittedPublicOrder{}, errNotFound("session not found")
 	}
-	if session.RestaurantID != rest.ID || session.TableID != table.ID {
+	matches, err := qrSessionMatchesTable(ctx, s.q, session, rest.ID, table.ID)
+	if err != nil {
+		return submittedPublicOrder{}, errInternal(err)
+	}
+	if !matches {
 		return submittedPublicOrder{}, errNotFound("session not found")
 	}
 	if session.Status == "bill_requested" {
@@ -439,7 +473,11 @@ func (s *server) submitPublicQROrder(ctx context.Context, rest sqlc.Restaurant, 
 		if err != nil {
 			return err
 		}
-		if current.RestaurantID != rest.ID || current.TableID != table.ID {
+		matches, err := qrSessionMatchesTable(ctx, q, current, rest.ID, table.ID)
+		if err != nil {
+			return err
+		}
+		if !matches {
 			return errNotFound("session not found")
 		}
 		if current.Status == "bill_requested" {
@@ -470,7 +508,7 @@ func (s *server) submitPublicQROrder(ctx context.Context, rest sqlc.Restaurant, 
 		if err != nil {
 			return err
 		}
-		count, err := q.CountOrdersBySession(ctx, pgtype.UUID{Bytes: current.ID, Valid: true})
+		count, err := q.CountOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: current.ID, Valid: true})
 		if err != nil {
 			return err
 		}

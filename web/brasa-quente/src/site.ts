@@ -1,17 +1,83 @@
-import logoImage from './assets/logo.jpg';
-import heroImage from './assets/hero.jpg';
 import uberEatsLogo from './assets/delivery/ubereats.svg';
 
-const galleryModules = import.meta.glob('./assets/gallery/*.{jpg,jpeg,png,webp,avif}', {
+const pictureModules = import.meta.glob('../pictures/**/*.{jpg,jpeg,png,webp,avif}', {
   eager: true,
   query: '?url',
   import: 'default',
 }) as Record<string, string>;
 
-export const galleryImages = Object.entries(galleryModules)
+const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'avif'];
+const GALLERY_PREFIX = '../pictures/gallery/';
+const PRODUCTS_PREFIX = '../pictures/products/';
+
+function findPicture(baseName: string): string {
+  for (const extension of IMAGE_EXTENSIONS) {
+    const url = pictureModules[`../pictures/${baseName}.${extension}`];
+    if (url) return url;
+  }
+  return '';
+}
+
+function slugify(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function filesInFolder(prefix: string): [string, string][] {
+  return Object.entries(pictureModules).filter(([path]) => {
+    if (!path.startsWith(prefix)) return false;
+    const name = path.slice(prefix.length);
+    return name.length > 0 && !name.includes('/');
+  });
+}
+
+const productPictures = new Map<string, string>();
+for (const [path, url] of filesInFolder(PRODUCTS_PREFIX)) {
+  const name = path.slice(PRODUCTS_PREFIX.length).replace(/\.[^.]+$/, '');
+  if (name) productPictures.set(slugify(name), url);
+}
+
+export function localProductPhoto(...names: (string | null | undefined)[]): string {
+  for (const name of names) {
+    if (!name) continue;
+    const url = productPictures.get(slugify(name));
+    if (url) return url;
+  }
+  return '';
+}
+
+export const galleryImages = filesInFolder(GALLERY_PREFIX)
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([, url]) => url)
   .slice(0, 4);
+
+function svgDataUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function fallbackLogo(brand: string): string {
+  const initials =
+    brand
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => word[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'R';
+  return svgDataUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#C1121F"/><text x="64" y="80" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="52" font-weight="800" fill="#FFF7EA">${initials}</text></svg>`,
+  );
+}
+
+const fallbackHero = svgDataUrl(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C1121F"/><stop offset="0.55" stop-color="#D9480F"/><stop offset="1" stop-color="#F59E0B"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/></svg>',
+);
+
+const brand = (import.meta.env.VITE_SITE_BRAND ?? 'Brasa Quente').trim();
 
 const envBasePath = (import.meta.env.VITE_SITE_BASE_PATH ?? '/brasa-quente').trim();
 const normalizedBasePath = envBasePath === '/' ? '/' : `/${envBasePath.replace(/^\/+|\/+$/g, '')}`;
@@ -21,9 +87,9 @@ export const site = {
   basePath: normalizedBasePath,
   restaurantName:
     (import.meta.env.VITE_RESTAURANT_NAME ?? 'Brasa Quente').trim(),
-  logo: logoImage,
-  hero: heroImage,
-  brand: (import.meta.env.VITE_SITE_BRAND ?? 'Brasa Quente').trim(),
+  logo: findPicture('logo') || fallbackLogo(brand),
+  hero: findPicture('hero') || fallbackHero,
+  brand,
   content: {
     location: 'Alfragide',
     taglinePt: 'Os melhores grelhados no carvão em Alfragide',

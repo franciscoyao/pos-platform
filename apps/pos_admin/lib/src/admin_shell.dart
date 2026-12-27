@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pos_core/ops.dart';
 import 'package:pos_core/pos_core.dart';
 
 import 'admin_sections.dart';
@@ -47,8 +48,16 @@ class _AdminShellState extends State<AdminShell> {
   Widget build(BuildContext context) {
     final section = AdminSection.values[_selectedIndex];
     final session = widget.session;
-    final restaurants = session.restaurants.where((r) => !jsonBool(r, 'archived')).toList();
-    final firstName = session.user == null ? '' : jsonString(session.user!, 'name');
+    final restaurants = session.restaurants
+        .where((r) => !jsonBool(r, 'archived'))
+        .toList();
+    final firstName = session.user == null
+        ? ''
+        : jsonString(session.user!, 'name');
+    final selectedRestaurantValue =
+        restaurants.any((r) => r['id'] == session.selectedRestaurantId)
+        ? session.selectedRestaurantId!
+        : (restaurants.isEmpty ? null : jsonString(restaurants.first, 'id'));
     return PosAppShell(
       brandTitle: 'POS Platform',
       brandSubtitle: 'Admin',
@@ -57,20 +66,79 @@ class _AdminShellState extends State<AdminShell> {
       selectedIndex: _selectedIndex,
       onSelected: (index) => setState(() => _selectedIndex = index),
       appBarTitle: section.label,
+      sidebarHeader: restaurants.length > 1
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Restaurante',
+                  style: TextStyle(
+                    color: PosColors.textOnNavyMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: PosColors.secondaryNavy,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: PosColors.navyBorder),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: selectedRestaurantValue,
+                      isExpanded: true,
+                      isDense: true,
+                      dropdownColor: PosColors.secondaryNavy,
+                      iconEnabledColor: PosColors.white,
+                      style: const TextStyle(
+                        color: PosColors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      items: [
+                        for (final r in restaurants)
+                          DropdownMenuItem(
+                            value: jsonString(r, 'id'),
+                            child: Text(
+                              jsonString(r, 'name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) session.selectRestaurant(value);
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : null,
       actions: [
         if (restaurants.isNotEmpty)
           SizedBox(
             width: 210,
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
-                value: restaurants.any((r) => r['id'] == session.selectedRestaurantId)
-                    ? session.selectedRestaurantId
-                    : jsonString(restaurants.first, 'id'),
+                value: selectedRestaurantValue,
                 isExpanded: true,
                 dropdownColor: PosColors.white,
                 items: [
                   for (final r in restaurants)
-                    DropdownMenuItem(value: jsonString(r, 'id'), child: Text(jsonString(r, 'name'), overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(
+                      value: jsonString(r, 'id'),
+                      child: Text(
+                        jsonString(r, 'name'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                 ],
                 onChanged: (value) {
                   if (value != null) session.selectRestaurant(value);
@@ -91,9 +159,16 @@ class _AdminShellState extends State<AdminShell> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(firstName.isEmpty ? 'Sessão iniciada' : firstName,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: PosColors.textOnNavy, fontWeight: FontWeight.w600, fontSize: 12)),
+          Text(
+            firstName.isEmpty ? 'Sessão iniciada' : firstName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: PosColors.textOnNavy,
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+            ),
+          ),
           const SizedBox(height: 6),
           ListenableBuilder(
             listenable: widget.monitor,
@@ -110,6 +185,23 @@ class _AdminShellState extends State<AdminShell> {
         children: [
           for (final (index, page) in <Widget>[
             OverviewPage(session: session, monitor: widget.monitor),
+            WaiterPage(
+              key: ValueKey('admin-waiter-${session.selectedRestaurantId}'),
+              session: session,
+              monitor: widget.monitor,
+            ),
+            KdsPage(
+              key: ValueKey('admin-kitchen-${session.selectedRestaurantId}'),
+              session: session,
+              monitor: widget.monitor,
+              station: 'kitchen',
+            ),
+            KdsPage(
+              key: ValueKey('admin-bar-${session.selectedRestaurantId}'),
+              session: session,
+              monitor: widget.monitor,
+              station: 'bar',
+            ),
             RestaurantsPage(session: session),
             MenusPage(session: session),
             TablesPage(session: session),

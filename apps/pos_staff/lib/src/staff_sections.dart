@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Operating modes available on the staff terminal.
 enum StaffMode {
-  waiter(id: 'waiter', label: 'Sala', icon: Icons.room_service_rounded),
-  cashier(id: 'cashier', label: 'Caixa', icon: Icons.point_of_sale_rounded),
+  waiter(id: 'waiter', label: 'Sala & Caixa', icon: Icons.room_service_rounded),
   kitchen(id: 'kitchen', label: 'Cozinha', icon: Icons.soup_kitchen_rounded),
   bar(id: 'bar', label: 'Bar', icon: Icons.local_bar_rounded),
   kiosk(id: 'kiosk', label: 'Quiosque', icon: Icons.touch_app_rounded);

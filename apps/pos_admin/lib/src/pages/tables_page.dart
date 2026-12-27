@@ -142,7 +142,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
       await widget.session.api.deleteJson('/api/v1/zones/${zone['id']}');
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -177,7 +177,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
                   ),
                   if (existing != null)
                     DropdownButtonFormField<String>(
-                      value: _zones.any((z) => z['id'] == zoneId) ? zoneId : null,
+                      initialValue: _zones.any((z) => z['id'] == zoneId) ? zoneId : null,
                       decoration: const InputDecoration(labelText: 'Zona'),
                       items: [for (final z in _zones) DropdownMenuItem(value: jsonString(z, 'id'), child: Text(jsonString(z, 'name')))],
                       onChanged: (v) => setLocal(() => zoneId = v ?? zoneId),
@@ -237,7 +237,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
       await widget.session.api.deleteJson('/api/v1/tables/${table['id']}');
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -246,7 +246,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
       await widget.session.api.putJson('/api/v1/tables/${table['id']}/disabled', body: {'disabled': !jsonBool(table, 'disabled')});
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -270,10 +270,10 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
     }
     try {
       await widget.session.api.putJson('/api/v1/restaurants/$rest/layout', body: {'positions': positions});
-      showSnack(context, 'Disposição guardada.');
+      if (mounted) showSnack(context, 'Disposição guardada.');
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -301,7 +301,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
                       pngUrl,
                       width: 260,
                       height: 260,
-                      errorBuilder: (_, __, ___) => const SizedBox(
+                      errorBuilder: (_, _, _) => const SizedBox(
                         width: 260,
                         height: 260,
                         child: Center(child: Text('Não foi possível carregar a pré-visualização.', textAlign: TextAlign.center)),
@@ -322,7 +322,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
                           try {
                             final bytes = await widget.session.api.download('/api/v1/tables/${table['id']}/qr.png?size=512');
                             final saved = await saveBytes('mesa-${jsonString(table, 'label')}-qr.png', bytes);
-                            showSnack(context, 'Guardado em $saved');
+                            if (mounted) showSnack(context, 'Guardado em $saved');
                           } catch (e) {
                             setLocal(() => error = errorText(e));
                           }
@@ -336,7 +336,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
                           try {
                             final bytes = await widget.session.api.download(pdfPath);
                             final saved = await saveBytes('mesa-${jsonString(table, 'label')}-qr.pdf', bytes);
-                            showSnack(context, 'Guardado em $saved');
+                            if (mounted) showSnack(context, 'Guardado em $saved');
                           } catch (e) {
                             setLocal(() => error = errorText(e));
                           }
@@ -361,14 +361,14 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
       if (pdf) {
         final bytes = await widget.session.api.download('/api/v1/restaurants/$rest/qr-codes.pdf');
         final saved = await saveBytes('qr-codes.pdf', bytes);
-        showSnack(context, 'PDF guardado em $saved');
+        if (mounted) showSnack(context, 'PDF guardado em $saved');
       } else {
         final bytes = await widget.session.api.download('/api/v1/restaurants/$rest/qr-codes.zip');
         final saved = await saveBytes('qr-codes.zip', bytes);
-        showSnack(context, 'ZIP guardado em $saved');
+        if (mounted) showSnack(context, 'ZIP guardado em $saved');
       }
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -693,7 +693,7 @@ class _TablesPageState extends State<TablesPage> with AutoRefreshMixin<TablesPag
                       '$base/api/v1/tables/${t['id']}/qr.png?size=128',
                       width: 56,
                       height: 56,
-                      errorBuilder: (_, __, ___) => const SizedBox(width: 56, height: 56, child: Icon(Icons.qr_code_2, color: PosColors.textMuted)),
+                      errorBuilder: (_, _, _) => const SizedBox(width: 56, height: 56, child: Icon(Icons.qr_code_2, color: PosColors.textMuted)),
                     ),
                   ),
                   const SizedBox(width: 12),

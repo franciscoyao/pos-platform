@@ -70,26 +70,28 @@ class OrdersApi {
     return null;
   }
 
-  /// Cancel an order item before the bill is paid, updating KDS and bill
+  /// Cancel a sent order item within 3 minutes using an administrator PIN
   ///
   /// Note: This method returns the HTTP [Response].
   ///
   /// Parameters:
   ///
   /// * [String] itemId (required):
-  Future<Response> cancelOrderItemWithHttpInfo(String itemId, { Future<void>? abortTrigger, }) async {
+  ///
+  /// * [CancelOrderItemRequest] cancelOrderItemRequest (required):
+  Future<Response> cancelOrderItemWithHttpInfo(String itemId, CancelOrderItemRequest cancelOrderItemRequest, { Future<void>? abortTrigger, }) async {
     // ignore: prefer_const_declarations
     final path = r'/api/v1/order-items/{itemId}/cancel'
       .replaceAll('{itemId}', itemId);
 
     // ignore: prefer_final_locals
-    Object? postBody;
+    Object? postBody = cancelOrderItemRequest;
 
     final queryParams = <QueryParam>[];
     final headerParams = <String, String>{};
     final formParams = <String, String>{};
 
-    const contentTypes = <String>[];
+    const contentTypes = <String>['application/json'];
 
 
     return apiClient.invokeAPI(
@@ -104,13 +106,15 @@ class OrdersApi {
     );
   }
 
-  /// Cancel an order item before the bill is paid, updating KDS and bill
+  /// Cancel a sent order item within 3 minutes using an administrator PIN
   ///
   /// Parameters:
   ///
   /// * [String] itemId (required):
-  Future<OrderItemDTO?> cancelOrderItem(String itemId, { Future<void>? abortTrigger, }) async {
-    final response = await cancelOrderItemWithHttpInfo(itemId, abortTrigger: abortTrigger,);
+  ///
+  /// * [CancelOrderItemRequest] cancelOrderItemRequest (required):
+  Future<OrderItemDTO?> cancelOrderItem(String itemId, CancelOrderItemRequest cancelOrderItemRequest, { Future<void>? abortTrigger, }) async {
+    final response = await cancelOrderItemWithHttpInfo(itemId, cancelOrderItemRequest, abortTrigger: abortTrigger,);
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }

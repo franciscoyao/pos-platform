@@ -544,6 +544,7 @@ type StationSetting struct {
 	WarningMinutes    int32     `json:"warning_minutes"`
 	CriticalMinutes   int32     `json:"critical_minutes"`
 	UpdatedAt         time.Time `json:"updated_at"`
+	AutoAccept        bool      `json:"auto_accept"`
 }
 
 type TableSession struct {

@@ -386,7 +386,7 @@ class _ReservationsPageState extends State<ReservationsPage> with AutoRefreshMix
             : _fromCtrl.text.trim(),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(
         context,
         existing == null ? 'Reserva criada.' : 'Reserva atualizada.',
@@ -436,7 +436,7 @@ class _ReservationsPageState extends State<ReservationsPage> with AutoRefreshMix
                   labeledField(label: 'Motivo', controller: reason),
                   DropdownButtonFormField<String>(
                     isExpanded: true,
-                    value: tableId,
+                    initialValue: tableId,
                     decoration: const InputDecoration(labelText: 'Mesa'),
                     items: [
                       const DropdownMenuItem(
@@ -489,7 +489,7 @@ class _ReservationsPageState extends State<ReservationsPage> with AutoRefreshMix
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Período bloqueado.');
       await _reload();
     }
@@ -588,7 +588,7 @@ class _ReservationsPageState extends State<ReservationsPage> with AutoRefreshMix
                   width: 180,
                   child: DropdownButtonFormField<String>(
                     isExpanded: true,
-                    value: _status,
+                    initialValue: _status,
                     decoration: const InputDecoration(
                       labelText: 'Estado',
                       isDense: true,
@@ -1124,7 +1124,7 @@ class _ReservationEditorDialogState extends State<_ReservationEditorDialog> {
                 DropdownButtonFormField<String>(
                   isExpanded: true,
                   key: const ValueKey('reservation-slot'),
-                  value: items.any((s) => s.startsAt == _selectedSlot)
+                  initialValue: items.any((s) => s.startsAt == _selectedSlot)
                       ? _selectedSlot
                       : null,
                   decoration: const InputDecoration(labelText: 'Hora'),
@@ -1140,7 +1140,7 @@ class _ReservationEditorDialogState extends State<_ReservationEditorDialog> {
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 key: const ValueKey('reservation-table'),
-                value: _tableId,
+                initialValue: _tableId,
                 decoration: const InputDecoration(labelText: 'Mesa'),
                 items: [
                   const DropdownMenuItem(
@@ -1161,7 +1161,7 @@ class _ReservationEditorDialogState extends State<_ReservationEditorDialog> {
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 key: const ValueKey('reservation-status'),
-                value: _status,
+                initialValue: _status,
                 decoration: const InputDecoration(labelText: 'Estado'),
                 items: const [
                   DropdownMenuItem(

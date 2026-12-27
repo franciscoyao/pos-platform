@@ -26,6 +26,7 @@ class PosSidebar extends StatelessWidget {
     required this.onSelected,
     this.brandSubtitle,
     this.brandIcon = Icons.storefront_rounded,
+    this.header,
     this.footer,
     this.width = PosBreakpoints.sidebarWidth,
   });
@@ -36,6 +37,7 @@ class PosSidebar extends StatelessWidget {
   final List<PosNavDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final Widget? header;
   final Widget? footer;
   final double width;
 
@@ -106,6 +108,16 @@ class PosSidebar extends StatelessWidget {
                 ],
               ),
             ),
+            if (header != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  PosSpacing.lg,
+                  0,
+                  PosSpacing.lg,
+                  PosSpacing.lg,
+                ),
+                child: header!,
+              ),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: PosSpacing.lg),
               child: Divider(color: PosColors.navyBorder, height: 1),
@@ -151,8 +163,7 @@ class _SidebarItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground =
-        selected ? PosColors.white : PosColors.textOnNavyMuted;
+    final foreground = selected ? PosColors.white : PosColors.textOnNavyMuted;
     return Padding(
       padding: const EdgeInsets.only(bottom: PosSpacing.xs),
       child: Semantics(
@@ -186,8 +197,9 @@ class _SidebarItem extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 15,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         color: foreground,
                         height: 1.2,
                       ),

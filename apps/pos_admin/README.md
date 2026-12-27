@@ -10,8 +10,9 @@ POS Platform Admin app (Flutter). Built for owners and managers on desktop (macO
 - **Restaurantes** edits details, PT/EN website content, estimated preparation minutes, per-service (`all`/`dine_in`/`takeaway`/`reservation`) weekly periods and date overrides, pickup/reservation/QR settings, temporary service pauses, preview and publish/hide. Restaurant logos and covers are bundled in each customer website; Admin does not edit them.
 - **Menus** edits categories and subcategories, products, PT/EN fields, photos, modifiers/allergens, sold-out/published state, availability and daily special, menu schedules, bulk prices and shared products with independent prices. Menus are current/live rows saved directly — there is no draft/publish/archive workflow or version history.
 - **Reservas** manages calendar/list reservations, filters/search, manual phone bookings, table assignment, edit/confirm/cancel/no-show/complete and blocked periods.
-- **Equipa** manages staff accounts and restaurant roles, including the dedicated `kiosk` role used by kiosk terminals.
-- **Impressoras** configures station printers (Epson TM-m30II-compatible over LAN), station receiving/auto-print/sound/threshold settings, test pages and the print-job review queue.
+- **Equipa** manages staff accounts and restaurant roles, including the dedicated `kiosk` role used by kiosk terminals. Owner/manager accounts use the built-in terminal modes here; they cannot sign in to the Staff app.
+- **Impressoras** configures station printers (Epson TM-m30II-compatible over LAN), station receiving/auto-print/sound/threshold settings, test pages and the print-job review queue. Kiosk and waiter devices configure their own local LAN/Bluetooth/USB printers on-device.
+- **Built-in terminal modes** in the sidebar: **Sala & Caixa** (waiter floor/order/bills/cash shifts/online takeaway), **Cozinha** and **Bar** KDS, sharing the `pos_core` ops pages with Staff.
 - The remaining workspaces (tables/QR, shifts, reports) are wired to the live API; no sample restaurants, menus, statistics or sales are shown.
 
 ## Run
@@ -24,7 +25,7 @@ flutter pub get
 flutter run -d macos                 # macOS desktop
 flutter run -d linux                 # Linux desktop (run on Linux)
 flutter run -d windows               # Windows desktop (run on Windows)
-flutter run -d macos --dart-define=API_BASE_URL=http://localhost:8080
+# Other API host: add --dart-define=API_BASE_URL=http://<host>:8080
 ```
 
 The API base URL defaults to `http://localhost:8080` (compile-time `API_BASE_URL` via `--dart-define`).
@@ -35,6 +36,7 @@ The API base URL defaults to `http://localhost:8080` (compile-time `API_BASE_URL
 flutter analyze
 flutter build macos        # on macOS
 flutter build linux        # on Linux
+flutter build windows      # on Windows
 ```
 
 ## Layout

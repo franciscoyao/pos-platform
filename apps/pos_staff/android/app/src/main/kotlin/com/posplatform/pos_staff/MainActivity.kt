@@ -24,6 +24,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -162,11 +163,13 @@ class MainActivity : FlutterActivity() {
                     adapter.cancelDiscovery()
                     val socket: BluetoothSocket = device.createRfcommSocketToServiceRecord(SPP_UUID)
                     try {
-                        socket.connect()
-                        val output = socket.outputStream
-                        output.write(bytes)
-                        output.flush()
-                        Thread.sleep(200)
+                        runWithSocketTimeout(socket, 12000) {
+                            socket.connect()
+                            val output = socket.outputStream
+                            output.write(bytes)
+                            output.flush()
+                            Thread.sleep(200)
+                        }
                     } finally {
                         try {
                             socket.close()
@@ -180,6 +183,34 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun runWithSocketTimeout(
+        socket: BluetoothSocket,
+        timeoutMs: Long,
+        action: () -> Unit,
+    ) {
+        val finished = AtomicBoolean(false)
+        val watchdog = Thread {
+            try {
+                Thread.sleep(timeoutMs)
+                if (!finished.get()) {
+                    try {
+                        socket.close()
+                    } catch (_: IOException) {
+                    }
+                }
+            } catch (_: InterruptedException) {
+            }
+        }
+        watchdog.isDaemon = true
+        watchdog.start()
+        try {
+            action()
+        } finally {
+            finished.set(true)
+            watchdog.interrupt()
         }
     }
 

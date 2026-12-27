@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pos_core/ops.dart';
 import 'package:pos_core/pos_core.dart';
 
 import 'pages/login_page.dart';
 import 'staff_shell.dart';
-import 'state/staff_session.dart';
 
 class PosStaffApp extends StatefulWidget {
   const PosStaffApp({super.key, this.api, this.database, this.pollInterval});

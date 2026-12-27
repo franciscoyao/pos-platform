@@ -220,6 +220,10 @@
       "BillItemDTO": {
         "additionalProperties": false,
         "properties": {
+          "allocated_cents": {
+            "format": "int64",
+            "type": "integer"
+          },
           "bill_id": {
             "type": "string"
           },
@@ -297,6 +301,7 @@
           "line_total_cents",
           "vat_rate_bps",
           "vat_cents",
+          "allocated_cents",
           "station",
           "course",
           "modifiers_text",
@@ -418,6 +423,15 @@
         "required": [
           "updates"
         ],
+        "type": "object"
+      },
+      "CancelOrderItemRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "pin": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CashMovementDTO": {
@@ -1313,6 +1327,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "merged_into_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "merged_into_table_label": {
+            "type": "string"
+          },
           "opened_at": {
             "format": "date-time",
             "type": [
@@ -1337,7 +1360,9 @@
           "opened_at",
           "bill_id",
           "bill_total_cents",
-          "bill_paid_cents"
+          "bill_paid_cents",
+          "merged_into_session_id",
+          "merged_into_table_label"
         ],
         "type": "object"
       },
@@ -1381,6 +1406,19 @@
         },
         "required": [
           "shift"
+        ],
+        "type": "object"
+      },
+      "GetReceiptPayloadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "paper_width_mm": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paper_width_mm"
         ],
         "type": "object"
       },
@@ -1505,6 +1543,9 @@
       "KdsSnapshotDTO": {
         "additionalProperties": false,
         "properties": {
+          "auto_accept": {
+            "type": "boolean"
+          },
           "auto_print": {
             "type": "boolean"
           },
@@ -1561,6 +1602,7 @@
           "server_time",
           "latest_event_id",
           "auto_receive",
+          "auto_accept",
           "auto_print",
           "notification_sound",
           "warning_minutes",
@@ -1887,6 +1929,45 @@
         },
         "required": [
           "source_session_id"
+        ],
+        "type": "object"
+      },
+      "MergedSessionDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "guest_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "order_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "table_id": {
+            "type": "string"
+          },
+          "table_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "table_id",
+          "table_label",
+          "guest_count",
+          "status",
+          "opened_at",
+          "order_count"
         ],
         "type": "object"
       },
@@ -2469,9 +2550,39 @@
         ],
         "type": "object"
       },
+      "PaymentAllocationDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_cents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "bill_item_id": {
+            "type": "string"
+          },
+          "name_pt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bill_item_id",
+          "name_pt",
+          "amount_cents"
+        ],
+        "type": "object"
+      },
       "PaymentDTO": {
         "additionalProperties": false,
         "properties": {
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/PaymentAllocationDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "amount_cents": {
             "format": "int64",
             "type": "integer"
@@ -4344,6 +4455,23 @@
         ],
         "type": "object"
       },
+      "ReceiptPayloadDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "paper_width_mm": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "payload_base64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "payload_base64",
+          "paper_width_mm"
+        ],
+        "type": "object"
+      },
       "RefundDTO": {
         "additionalProperties": false,
         "properties": {
@@ -5621,6 +5749,24 @@
         ],
         "type": "object"
       },
+      "SeparateSessionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bill_item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source_session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_session_id"
+        ],
+        "type": "object"
+      },
       "ServicePauseDTO": {
         "additionalProperties": false,
         "properties": {
@@ -5696,6 +5842,15 @@
           "id": {
             "type": "string"
           },
+          "merged_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/MergedSessionDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "opened_at": {
             "format": "date-time",
             "type": "string"
@@ -5747,6 +5902,7 @@
           "opened_at",
           "closed_at",
           "orders",
+          "merged_sessions",
           "bill"
         ],
         "type": "object"
@@ -6455,6 +6611,9 @@
       "StationSettingDTO": {
         "additionalProperties": false,
         "properties": {
+          "auto_accept": {
+            "type": "boolean"
+          },
           "auto_print": {
             "type": "boolean"
           },
@@ -6487,6 +6646,7 @@
           "restaurant_id",
           "station",
           "auto_receive",
+          "auto_accept",
           "auto_print",
           "notification_sound",
           "warning_minutes",
@@ -6666,6 +6826,9 @@
       "UpdateStationSettingRequest": {
         "additionalProperties": false,
         "properties": {
+          "auto_accept": {
+            "type": "boolean"
+          },
           "auto_print": {
             "type": "boolean"
           },
@@ -6686,6 +6849,7 @@
         },
         "required": [
           "auto_receive",
+          "auto_accept",
           "auto_print",
           "notification_sound",
           "warning_minutes",
@@ -7340,6 +7504,57 @@
           }
         },
         "summary": "Non-fiscal receipt preview (fiscal invoicing is pending integration)",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/bills/{billId}/receipt-payload": {
+      "post": {
+        "operationId": "getReceiptPayload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "billId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetReceiptPayloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptPayloadDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Render a non-fiscal receipt as ESC/POS bytes for a local printer",
         "tags": [
           "billing"
         ]
@@ -8459,6 +8674,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelOrderItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -8481,7 +8706,7 @@
             "description": "Error"
           }
         },
-        "summary": "Cancel an order item before the bill is paid, updating KDS and bill",
+        "summary": "Cancel a sent order item within 3 minutes using an administrator PIN",
         "tags": [
           "orders"
         ]
@@ -12855,7 +13080,7 @@
             "description": "Error"
           }
         },
-        "summary": "Merge another open session into this one",
+        "summary": "Merge another open session into this one without modifying existing orders",
         "tags": [
           "tables"
         ]
@@ -12897,6 +13122,57 @@
           }
         },
         "summary": "Mark a table session as bill requested",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/separate": {
+      "post": {
+        "operationId": "separateSession",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeparateSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Separate a merged table back into its own session, moving selected bill items without modifying existing orders",
         "tags": [
           "tables"
         ]

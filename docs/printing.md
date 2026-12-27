@@ -3,9 +3,10 @@
 Phase 8 adds local-network thermal printing for Epson TM-m30II-compatible
 ESC/POS printers. The cloud/API server never connects to a private printer: it
 stores station print jobs in PostgreSQL, and a device on the restaurant LAN
-claims, sends and reports each job. The customer kiosk additionally prints its
-own customer ticket directly from the kiosk device to a local LAN, Bluetooth or
-USB printer after checkout (see "Kiosk customer ticket printing").
+claims, sends and reports each job. The customer kiosk and the Staff waiter
+terminal can also print directly from the local device to a LAN, Bluetooth or
+USB printer (see "Kiosk customer ticket printing" and "Waiter local receipt
+printer").
 
 ## Supported setup
 
@@ -16,8 +17,10 @@ USB printer after checkout (see "Kiosk customer ticket printing").
 | Stations | `kitchen`, `bar`, `cashier` |
 | Admin configuration | `Impressoras` page: name, IP/host, port, station, paper width, active/inactive, test page, station receiving/auto-print settings |
 | Local transports | TCP socket from Flutter (`PrintWorker`), no cloud dependency |
-| Kiosk printer | Local to the kiosk device, configured behind the owner/manager admin PIN: **LAN** (host/port), **Bluetooth** (paired devices) and **USB** (connected devices) via the Android `pos_staff/printer` channel; 80/58 mm, auto-print toggle, test print |
+| Kiosk printer | Local to the kiosk device, configured behind the owner/manager admin PIN: **LAN** (host/port) on every platform, plus **Bluetooth** and **USB** through the platform `pos_staff/printer` channel (see "Platform transports" below); 80/58 mm, auto-print toggle, test print |
 | Kiosk ticket | ESC/POS CP858 customer ticket auto-printed after order submission, with retry on failure |
+| Waiter printer | Local to the waiter device, configured in Staff **Ajustes → Impressora** per restaurant (pref key `waiter_printer_<restaurantId>`): **LAN** on every platform, plus **Bluetooth** and **USB** through the same platform channel; 80/58 mm, test print. Used for waiter receipt printing; falls back to the server queue when not configured |
+| Waiter receipt | Direct local ESC/POS non-fiscal receipt rendered by `POST /api/v1/bills/{billId}/receipt-payload` (not queued); server `POST /api/v1/bills/{billId}/print` remains the fallback |
 | Fiscal invoice printing | **Not implemented** - separate certified provider integration is pending |
 
 The TM-m30II is the reference model requested for this project. The formatter
@@ -42,7 +45,15 @@ Kiosk (pos_staff)
 Go API ──▶ order created (no payment)
         │
         ▼ local printer settings (pref kiosk_printer)
-Kiosk device ── raw TCP :9100 (LAN) / Bluetooth SPP / USB bulk OUT ──▶ local printer
+Kiosk device ── raw TCP :9100 (LAN) / platform Bluetooth or USB channel ──▶ local printer
+
+Staff waiter (pos_staff)
+        │ POST /api/v1/bills/{billId}/receipt-payload (cashier roles)
+        ▼
+Go API ── ESC/POS bytes (base64) ──▶ waiter device
+        │
+        ▼ local printer settings (pref waiter_printer_<restaurantId>)
+Waiter device ── raw TCP :9100 (LAN) / platform Bluetooth or USB channel ──▶ local printer
 ```
 
 - **Printing never creates another order or payment.** Print jobs only render
@@ -87,9 +98,67 @@ Kiosk device ── raw TCP :9100 (LAN) / Bluetooth SPP / USB bulk OUT ──▶
 - Receipts always say `RECIBO (NÃO FISCAL)`, `Documento de desenvolvimento`,
   `Recibo não válido para efeitos fiscais.` and `Emissão de fatura por
   integração fiscal pendente.`
-- Kiosk customer tickets use the same CP858 code page 19 and 48/32-column layout;
-  Portuguese accents (`é`, `ã`, `ç`, `€`, …) are mapped explicitly in
-  `apps/pos_staff/lib/src/printing/kiosk_printer.dart`.
+- Kiosk customer tickets and waiter local receipts use the same CP858 code
+  page 19 and 48/32-column layout; Portuguese accents (`é`, `ã`, `ç`, `€`, …)
+  are mapped explicitly in
+  `apps/packages/pos_core/lib/src/printing/device_printer.dart` (the kiosk
+  wrapper remains at `apps/pos_staff/lib/src/printing/kiosk_printer.dart`).
+
+## Platform transports (`pos_staff/printer`)
+
+The kiosk and waiter printer dialogs call the same method channel,
+`pos_staff/printer`, with methods `listBluetoothDevices`, `printBluetooth`,
+`listUsbDevices` and `printUsb`. The shared Dart service lives in
+`apps/packages/pos_core/lib/src/printing/device_printer.dart` and the dialog in
+`apps/packages/pos_core/lib/src/widgets/device_printer_dialog.dart`.
+
+| Platform | LAN | Bluetooth | USB |
+|----------|-----|-----------|-----|
+| Android | Raw TCP `host:port` (default `9100`) | Paired Classic SPP device (UUID `00001101-...`), 12-second socket watchdog; requests `BLUETOOTH_CONNECT` on Android 12+ | USB host bulk OUT in 4096-byte chunks (5-second transfer timeout); system USB permission prompt |
+| iOS | Raw TCP `host:port` | **BLE only** via CoreBluetooth (3-second scan, 25-second session timeout, prefers known ESC/POS service/characteristic UUIDs); Classic SPP is not available | **Not supported** - returns `UNSUPPORTED_USB`; use LAN or a Bluetooth BLE printer |
+| macOS | Raw TCP `host:port` | CUPS queue whose device URI uses `bluetooth://` (added in system printer settings) | CUPS queue whose device URI uses `usb://`, `ippusb://` or `parallel://` |
+| Windows | Raw TCP `host:port` | Paired Bluetooth serial port (`COMx`, 115200 8N1, 5-second write timeout) | Installed Windows print queue through the raw spooler (`winspool`); Microsoft/Fax/OneNote virtual queues are filtered out |
+| Linux | Raw TCP `host:port` | Paired BlueZ device (direct RFCOMM channel 1, 10-second connect/write timeouts) or CUPS `bluetooth://` queue | Direct write to `/dev/usb/lp*` (10-second timeout) or CUPS `usb://`/`ippusb://`/`parallel://` queue |
+
+Platform details and prerequisites:
+
+- **Timeouts and permissions:** the Dart client bounds local printer operations
+  to 30 seconds (`devicePrinterTimeout`), except that Android Bluetooth/USB and
+  iOS Bluetooth wait for the operating-system permission prompt. Native layers
+  also enforce their own socket/process/port timeouts. Error codes
+  (`UNSUPPORTED`, `UNSUPPORTED_USB`, `UNSUPPORTED_BLUETOOTH`, `DISABLED`,
+  `PERMISSION`, `NOT_FOUND`, `TIMEOUT`, `PRINT_FAILED`) are mapped to localized
+  messages in the Staff UI.
+- **Android:** pair the Bluetooth printer in Android settings first; for USB use
+  an OTG-capable device and accept the USB permission prompt. The manifest
+  declares Bluetooth permissions and optional Bluetooth/USB host features.
+  Implementation: `apps/pos_staff/android/app/src/main/kotlin/com/posplatform/pos_staff/MainActivity.kt`.
+- **iOS:** Bluetooth printing requires a BLE-capable ESC/POS printer; pair
+  through the app's scan list (not just iOS Bluetooth settings). `Info.plist`
+  declares `NSBluetoothAlwaysUsageDescription`,
+  `NSBluetoothPeripheralUsageDescription` and
+  `NSLocalNetworkUsageDescription`. Direct raw USB is blocked by iOS, so the
+  dialog shows an explicit unsupported-USB message. Implementation:
+  `apps/pos_staff/ios/Runner/AppDelegate.swift`.
+- **macOS:** add the printer as a CUPS queue in **System Settings → Printers &
+  Scanners** first. Staff lists the queue and prints with
+  `/usr/bin/lp -o raw -d <queue>` (15-second timeout, 5-second queue listing
+  timeout). Both Debug and Release entitlements include the App Sandbox and
+  `com.apple.security.print` plus `com.apple.security.network.client`.
+  Implementation: `apps/pos_staff/macos/Runner/MainFlutterWindow.swift`.
+- **Windows:** install the printer queue in Windows first, or pair the Bluetooth
+  printer so Windows exposes a `COMx` port. The app lists non-virtual installed
+  print queues and Bluetooth COM ports; raw queues use `winspool` and COM ports
+  open `\\.\COMx`. Implementation:
+  `apps/pos_staff/windows/runner/printer_channel.cpp`.
+- **Linux:** install CUPS (`lpstat`/`lp`) and/or BlueZ (`bluetoothctl`), pair the
+  Bluetooth printer, and ensure the user can print (`lp` group), write
+  `/dev/usb/lp*` (`lp`/`dialout` group), and use Bluetooth. Implementation:
+  `apps/pos_staff/linux/runner/printer_channel.cc`.
+- **LAN:** raw TCP works on all five platforms (8-second connect timeout, shared
+  ESC/POS byte stream). Station print jobs configured in Admin still use LAN
+  TCP port `9100`; the platform Bluetooth/USB channel is only for the local
+  kiosk and waiter printer.
 
 ## Kiosk customer ticket printing
 
@@ -102,12 +171,17 @@ key `kiosk_printer`) rather than in the server print queue:
   (80 or 58 mm), auto-print and **Testar** (test print).
 - **LAN:** raw TCP to `host:port` (default `9100`) with an 8-second connect
   timeout; uses the same ESC/POS byte stream.
-- **Bluetooth:** lists paired devices and prints over the Android Bluetooth SPP
-  channel (`MainActivity.kt`, UUID `00001101-...`); requires `BLUETOOTH_CONNECT`
-  on Android 12+ (the app requests it on first use).
-- **USB:** lists attached USB devices and writes to the first bulk OUT endpoint in
-  4096-byte chunks; asks for USB permission through the Android broadcast flow.
-  Bluetooth/USB return `UNSUPPORTED` on non-Android platforms; LAN works everywhere.
+- **Bluetooth:** lists available devices for the current platform and prints
+  through the native channel: paired Classic SPP devices on Android, BLE scans
+  on iOS, CUPS `bluetooth://` queues on macOS/Linux, and paired Bluetooth COM
+  ports on Windows. Pair the printer with the operating system (or through the
+  app's scan list on iOS) before selecting it.
+- **USB:** Android writes to the first bulk OUT endpoint and requests USB
+  permission; macOS/Linux use installed CUPS USB queues (or `/dev/usb/lp*` on
+  Linux); Windows uses installed print queues. iOS has no direct USB printing
+  and returns `UNSUPPORTED_USB`, showing a message to use LAN or Bluetooth BLE.
+  On unsupported hardware the dialog shows a platform-specific error instead of
+  a generic failure.
 - **Auto-print:** when a printer is configured, is configured/valid and auto-print
   is on, the ticket is sent automatically after the order is accepted by the API.
   Failures show an error with a **Reimprimir** (retry) action — the order is not
@@ -117,6 +191,45 @@ key `kiosk_printer`) rather than in the server print queue:
   name/phone/email/NIF (when provided), items with quantities/prices, total and a
   non-fiscal notice. It contains no payment data because payment happens at the
   counter.
+
+## Waiter local receipt printer
+
+The Staff waiter app stores a printer configuration per restaurant in the
+device database (pref key `waiter_printer_<restaurantId>`), so switching
+restaurants never reuses another restaurant's printer:
+
+- **Access:** Staff waiter **Ajustes → Impressora** (the Staff shell enables
+  this; Admin's waiter view keeps using the server queue and does not show the
+  tile). The dialog offers LAN, Bluetooth, USB, paper width (80 or 58 mm) and
+  **Testar**. No admin PIN is required because the device is already logged in
+  as staff (unlike the public-facing kiosk).
+- **LAN:** raw TCP to `host:port` (default `9100`) using the same shared ESC/POS
+  byte stream and 8-second connect timeout as the kiosk.
+- **Bluetooth/USB:** the same cross-platform `pos_staff/printer` channel as the
+  kiosk (see "Platform transports"). Device lists are cleared while loading so
+  switching tabs cannot show stale results. Native sockets, CUPS calls and COM
+  writes have bounded timeouts; Android Bluetooth/USB and iOS Bluetooth wait for
+  the system permission prompt. iOS supports LAN and Bluetooth BLE only (no
+  direct USB); macOS/Windows/Linux support their installed CUPS/spooler queues,
+  Windows Bluetooth COM ports and Linux BlueZ/`/dev/usb/lp*` as listed above.
+  Unsupported combinations show localized `UNSUPPORTED`, `UNSUPPORTED_USB` or
+  `UNSUPPORTED_BLUETOOTH` messages.
+- **Receipt printing:** in the waiter's **Contas** cashier view, **Imprimir
+  recibo (não fiscal)** renders the receipt through
+  `POST /api/v1/bills/{billId}/receipt-payload` (roles `cashier`, `waiter`,
+  `manager`; body `paper_width_mm` 58 or 80) and sends the ESC/POS bytes
+  directly to the configured printer. Double taps are blocked while a print is
+  in flight. If the send fails, the UI reports the error and does **not** queue a
+  server job, avoiding duplicate receipts; staff fix the printer and press again.
+  When no waiter printer is configured for the current restaurant, the existing
+  `POST /api/v1/bills/{billId}/print` + `PrintWorker` queue flow runs unchanged.
+- **Scope and limitations:** the local waiter printer is used only for receipt
+  and test printing. Kitchen/bar tickets, KDS reprints and Admin test pages still
+  use the server `print_jobs` queue with LAN printers configured in Admin.
+  Locally printed receipts are not recorded as server print jobs and therefore
+  do not appear in Admin print history. iOS supports LAN and Bluetooth BLE only
+  (direct raw USB is not available); macOS, Windows and Linux require an
+  installed print queue or paired device as described in "Platform transports".
 
 ## Fiscal documents — pending
 
@@ -135,26 +248,29 @@ numbering) are configured, so:
 
 ## Unverified on real hardware
 
-Formatting, TCP transport, retry/review logic and server job state machine were
-previously covered by automated tests (removed in Phase 16); the kiosk ticket
-formatter, config and LAN transport are covered by the restored kiosk tests in
-`apps/pos_staff/test`. The following must still be verified with a physical
-printer and real devices:
+The following must still be verified with a physical printer and real devices:
 
 - Actual printing on an Epson TM-m30II (or compatible) over Ethernet port 9100.
 - CP858 code page 19 rendering of Portuguese accented characters and `€` on the
   specific printer firmware (test page and kiosk printer **Testar** included for
   this check).
 - Auto-cutter behavior and 58 mm layout on the actual paper/width.
-- Kiosk Bluetooth SPP and USB bulk OUT printing on a physical Android kiosk
-  tablet with a real Bluetooth/USB ESC/POS printer; LAN printing from the kiosk.
-- Wi-Fi/VLAN reachability between the Android tablet (or Linux PC), the API
-  host and the printer (guest/client isolation must be off).
-- Printing from a built Android release APK on a physical tablet and from a
-  built Linux desktop app on a Linux PC; previous automated verification ran on
-  macOS hosts only.
-- Station printing over USB, Bluetooth, CUPS or cloud: not implemented (only the
-  kiosk prints over Bluetooth/USB, via Android).
+- Kiosk/waiter local printing on physical hardware: Bluetooth and USB on an
+  Android tablet with a real ESC/POS printer; Bluetooth BLE and LAN on an
+  iPhone/iPad; CUPS Bluetooth/USB queues on macOS; an installed print queue and
+  a paired Bluetooth COM printer on Windows; `/dev/usb/lp*`, BlueZ RFCOMM and a
+  CUPS raw queue on Linux; and LAN printing from every platform.
+- Wi-Fi/VLAN reachability between each device, the API host and the LAN printer
+  (guest/client isolation must be off).
+- Full desktop runtime and release packaging on Windows and Linux, plus physical
+  Android/iOS/macOS device runs. Local verification ran on a macOS host
+  (Dart analyze, macOS debug builds, iOS simulator build, Android debug APK)
+  and syntax-checked the Windows/Linux runner C++ against Flutter engine headers
+  in Linux containers; it did not run a Windows/Linux desktop app or connect a
+  real printer.
+- Station printing over USB, Bluetooth, CUPS or cloud: not implemented (station
+  jobs still use LAN TCP port `9100`; only the kiosk and waiter Staff app print
+  locally through the platform Bluetooth/USB channel).
 - Background/automatic station print polling while the app is idle: not
   implemented; the KDS performs best-effort processing of pending station jobs
   when new tickets/events arrive and Auto Print is enabled, and staff can always
@@ -185,32 +301,20 @@ payment.
 
 ## Verification without hardware
 
-Automated test files and scripts were removed from the repository in Phase 16;
-the kiosk widget/printer tests are the exception and can be run with:
-
-```sh
-cd apps/pos_staff && flutter test
-```
-
 Static checks and builds:
 
 ```sh
 cd backend && gofmt -w . && go build ./... && go vet ./...
-cd apps/packages/pos_core && flutter analyze --no-fatal-infos
-cd ../pos_admin && flutter analyze --no-fatal-infos
-cd ../pos_staff && flutter analyze --no-fatal-infos && flutter test
+cd apps/packages/pos_core && flutter analyze
+cd ../pos_admin && flutter analyze
+cd ../pos_staff && flutter analyze
 ```
 
-`test/kiosk_printer_test.dart` exercises config JSON, the ESC/POS CP858 ticket
-(start/code-page/cut commands, accents, 80/58 mm columns) and the LAN transport
-against a local TCP server. `test/kiosk_page_test.dart` exercises kiosk
-auto-print, failed-print retry and LAN/Bluetooth/USB printer settings behind the
-admin PIN.
-
-Manual API verification can still exercise printer CRUD, test-page job enqueue,
+Manual checks on the live stack cover printer CRUD, test-page enqueue,
 claim/complete, duplicate complete rejection, `needs_review` + retry, idempotent
-KDS reprint, and confirm that completing print jobs never changes order or bill
-counts.
+KDS reprint, kiosk/waiter local printer settings (LAN/Bluetooth/USB, paper
+width, test print, retry), and confirm that completing print jobs never changes
+order or bill counts.
 
 ## Checklist on a Linux PC
 
@@ -226,6 +330,52 @@ counts.
    the firmware/code-page behavior before adjusting the formatter.
 5. Print a real kitchen/bar ticket and a non-fiscal receipt, then verify the
    reprint and `needs_review` flows by disconnecting the printer mid-flow.
+6. For local printing, install CUPS (`lpstat`/`lp`) and BlueZ (`bluetoothctl`),
+   add the user to `lp` (plus `dialout` for `/dev/usb/lp*` and `bluetooth` for
+   BlueZ) and pair the Bluetooth printer. In Staff **Ajustes → Impressora** (or
+   kiosk **Impressora**) verify a CUPS USB/Bluetooth queue, `/dev/usb/lp*`, a
+   paired BlueZ device and LAN all print and appear in the device lists.
+
+## Checklist on a macOS desktop
+
+1. Run the Staff app (`flutter run -d macos` or a built `.app` with the same
+   sandbox entitlements; a bare binary without the `.app` bundle cannot use
+   sandboxed printing).
+2. Confirm `com.apple.security.print` and `com.apple.security.network.client` are
+   enabled in `macos/Runner/DebugProfile.entitlements` and
+   `Release.entitlements`.
+3. Add the USB or Bluetooth printer as a CUPS queue in **System Settings →
+   Printers & Scanners**; for Bluetooth, verify the device URI uses `bluetooth://`.
+4. In Staff **Ajustes → Impressora** (or kiosk **Impressora**), check that the
+   queue appears under USB/Bluetooth, press **Testar**, and confirm accents,
+   `€` and the cut. Test LAN from the same dialog.
+5. Verify a paid waiter receipt prints locally and that clearing the waiter
+   printer setting falls back to the server queue.
+
+## Checklist on a Windows PC
+
+1. Build on Windows (`flutter build windows`) and start the backend with
+   `./scripts/start.sh` (or the Windows equivalent).
+2. Install the printer queue in Windows (or pair the Bluetooth printer and
+   confirm a `COMx` port appears in Device Manager).
+3. In Staff **Ajustes → Impressora** (or kiosk **Impressora**), verify the queue
+   appears under USB/Bluetooth, or the `COMx` port appears under Bluetooth;
+   press **Testar** and confirm the raw ESC/POS output, accents, `€` and cut.
+4. Test LAN, then print a paid waiter receipt and confirm fallback to the server
+   queue after clearing the local printer setting.
+
+## Checklist on an iPhone/iPad
+
+1. Build/run on a physical device (`flutter build ios --no-codesign`, then install
+   and sign) with the Bluetooth and local-network usage descriptions in
+   `Info.plist`.
+2. Connect the device to the same network as the API host and LAN printer; grant
+   Bluetooth permission when prompted.
+3. In Staff **Ajustes → Impressora** (or kiosk **Impressora → Bluetooth**), scan
+   for a BLE-capable ESC/POS printer, select it, press **Testar**, and confirm
+   output. Classic Bluetooth SPP-only printers cannot be used from iOS.
+4. Under **USB**, confirm the explicit unsupported message appears (iOS has no
+   direct raw USB printing), then verify LAN printing works.
 
 ## Checklist on an Android tablet
 
@@ -248,6 +398,10 @@ counts.
    the customer ticket prints once with accents, reference and customer details;
    disconnect the printer and confirm the failure offers a retry without creating
    another order.
-5. If the tablet cannot see the printer, check Wi-Fi AP/client isolation, that
+5. On a Staff waiter device, open **Ajustes → Impressora**, configure LAN,
+   Bluetooth (paired first) or USB, paper width and **Testar**, then print a
+   paid bill receipt from **Contas** and confirm it prints once locally; clear the
+   waiter printer setting and confirm the receipt falls back to the server queue.
+6. If the tablet cannot see the printer, check Wi-Fi AP/client isolation, that
    the printer's IP is static/reserved, and (for USB) that the OTG adapter and
    printer support USB host printing.

@@ -44,11 +44,58 @@ SET status = 'merged', merged_into_session_id = $2, closed_at = now(), updated_a
 WHERE id = $1
 RETURNING *;
 
+-- name: ReactivateMergedSession :one
+UPDATE table_sessions
+SET status = $2, merged_into_session_id = NULL, closed_at = NULL, updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: ListMergedSessionsByTarget :many
+SELECT s.id, s.table_id, t.label AS table_label, s.guest_count, s.status, s.opened_at,
+       (SELECT count(*)::bigint FROM orders o WHERE o.session_id = s.id) AS order_count
+FROM table_sessions s
+JOIN dining_tables t ON t.id = s.table_id
+WHERE s.merged_into_session_id = sqlc.arg(target_session_id) AND s.status = 'merged'
+ORDER BY t.label, s.opened_at;
+
+-- name: ListMergedSessionsByRestaurant :many
+SELECT s.id, s.table_id, t.label AS table_label, s.guest_count, s.merged_into_session_id,
+       mt.label AS merged_into_table_label
+FROM table_sessions s
+JOIN dining_tables t ON t.id = s.table_id
+JOIN table_sessions ms ON ms.id = s.merged_into_session_id AND ms.status IN ('open', 'bill_requested')
+JOIN dining_tables mt ON mt.id = ms.table_id
+WHERE s.restaurant_id = $1 AND s.status = 'merged'
+ORDER BY s.opened_at, s.id;
+
 -- name: ListOrdersBySession :many
 SELECT * FROM orders WHERE session_id = $1 ORDER BY round_number, created_at, id;
 
+-- name: ListOrdersBySessionWithMerged :many
+SELECT o.* FROM orders o
+WHERE o.session_id = sqlc.arg(session_id)
+   OR o.session_id IN (
+       SELECT s.id FROM table_sessions s
+       WHERE s.merged_into_session_id = sqlc.arg(session_id) AND s.status = 'merged'
+   )
+ORDER BY o.created_at, o.id;
+
 -- name: CountOrdersBySession :one
 SELECT count(*)::bigint FROM orders WHERE session_id = $1;
+
+-- name: CountOrdersBySessionWithMerged :one
+SELECT count(*)::bigint FROM orders o
+WHERE o.session_id = sqlc.arg(session_id)
+   OR o.session_id IN (
+       SELECT s.id FROM table_sessions s
+       WHERE s.merged_into_session_id = sqlc.arg(session_id) AND s.status = 'merged'
+   );
+
+-- name: GetMergedSessionByTable :one
+SELECT * FROM table_sessions
+WHERE table_id = $1 AND status = 'merged' AND merged_into_session_id IS NOT NULL
+ORDER BY opened_at DESC
+LIMIT 1;
 
 -- name: GetOrder :one
 SELECT * FROM orders WHERE id = $1;
@@ -245,8 +292,11 @@ WHERE id = $1
 RETURNING *;
 
 -- name: InsertOrderEvent :one
+WITH event_lock AS (
+    SELECT pg_advisory_xact_lock(hashtext('events:' || $1::uuid::text))
+)
 INSERT INTO order_events (restaurant_id, type, order_id, session_id, payload)
-VALUES ($1, $2, $3, $4, $5)
+SELECT $1, $2, $3, $4, $5 FROM event_lock
 RETURNING *;
 
 -- name: ListEventsAfter :many

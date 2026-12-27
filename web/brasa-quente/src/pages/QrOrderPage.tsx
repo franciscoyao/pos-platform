@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MenuCatalog } from '../components/MenuCatalog';
 import { ProductModal } from '../components/ProductModal';
@@ -46,11 +46,13 @@ export function QrOrderPage() {
   const [orderNotes, setOrderNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const requestSeq = useRef(0);
 
   const session = context?.session ?? null;
   const sessionId = session?.id ?? '';
 
   const load = useCallback(async (showLoader: boolean) => {
+    const seq = ++requestSeq.current;
     if (!tableToken) {
       setError('');
       setContext(null);
@@ -63,16 +65,19 @@ export function QrOrderPage() {
     }
     try {
       const ctx = await getPublicQRContext(restaurantId, tableToken);
+      if (seq !== requestSeq.current) return;
       setContext(ctx);
       setError('');
       if (ctx.session) {
         try {
-          setMenu(await getPublicMenu(restaurantId, 'dine_in'));
+          const nextMenu = await getPublicMenu(restaurantId, 'dine_in');
+          if (seq === requestSeq.current) setMenu(nextMenu);
         } catch {
-          setMenu(null);
+          if (seq === requestSeq.current) setMenu(null);
         }
       }
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       if (showLoader) {
         setError(
           err instanceof ApiError
@@ -83,12 +88,15 @@ export function QrOrderPage() {
         );
       }
     } finally {
-      if (showLoader) setLoading(false);
+      if (showLoader && seq === requestSeq.current) setLoading(false);
     }
   }, [restaurantId, tableToken, t]);
 
   useEffect(() => {
     void load(true);
+    return () => {
+      requestSeq.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {

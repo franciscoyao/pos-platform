@@ -1,7 +1,8 @@
 .PHONY: setup start stop restart logs ps reset-db generate sqlc openapi dev-api import-profiles \
-	dart-client customers-install customer-build customer-dev \
+	dart-client customers-install customer-build customer-dev site-pictures site-pictures-optimize \
 	prod-up prod-down prod-logs \
-	flutter-get flutter-analyze admin-macos admin-linux admin-web staff-apk
+	flutter-get flutter-analyze admin-macos admin-linux admin-web staff-apk \
+	staff-ios staff-macos staff-linux staff-windows
 
 setup:
 	./scripts/setup.sh
@@ -63,6 +64,12 @@ customers-install:
 customer-build:
 	./scripts/build-customer.sh
 
+site-pictures:
+	./scripts/site-pictures.sh
+
+site-pictures-optimize:
+	./scripts/site-pictures.sh optimize
+
 customer-dev:
 	@echo "Run each in a separate terminal:"
 	@echo "  cd web/brasa-de-miraflores && npm run dev   # http://localhost:5173/brasa-de-miraflores/"
@@ -93,3 +100,16 @@ admin-web:
 # Needs an Android SDK with accepted licenses (see docs/getting-started.md).
 staff-apk:
 	cd apps/pos_staff && flutter build apk
+
+# Needs Xcode + CocoaPods on macOS; configure signing in Xcode for device releases.
+staff-ios:
+	cd apps/pos_staff && flutter build ios --release --no-codesign
+
+staff-macos:
+	cd apps/pos_staff && flutter build macos
+
+staff-linux:
+	cd apps/pos_staff && flutter build linux
+
+staff-windows:
+	cd apps/pos_staff && flutter build windows

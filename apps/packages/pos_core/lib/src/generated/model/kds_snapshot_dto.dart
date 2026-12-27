@@ -13,6 +13,7 @@ part of pos_core_api;
 class KdsSnapshotDTO {
   /// Returns a new [KdsSnapshotDTO] instance.
   KdsSnapshotDTO({
+    required this.autoAccept,
     required this.autoPrint,
     required this.autoReceive,
     required this.criticalMinutes,
@@ -25,6 +26,8 @@ class KdsSnapshotDTO {
     this.tickets = const [],
     required this.warningMinutes,
   });
+
+  bool autoAccept;
 
   bool autoPrint;
 
@@ -50,6 +53,7 @@ class KdsSnapshotDTO {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is KdsSnapshotDTO &&
+    other.autoAccept == autoAccept &&
     other.autoPrint == autoPrint &&
     other.autoReceive == autoReceive &&
     other.criticalMinutes == criticalMinutes &&
@@ -65,6 +69,7 @@ class KdsSnapshotDTO {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (autoAccept.hashCode) +
     (autoPrint.hashCode) +
     (autoReceive.hashCode) +
     (criticalMinutes.hashCode) +
@@ -78,10 +83,11 @@ class KdsSnapshotDTO {
     (warningMinutes.hashCode);
 
   @override
-  String toString() => 'KdsSnapshotDTO[autoPrint=$autoPrint, autoReceive=$autoReceive, criticalMinutes=$criticalMinutes, latestEventId=$latestEventId, notificationSound=$notificationSound, pendingOrders=$pendingOrders, restaurantId=$restaurantId, serverTime=$serverTime, station=$station, tickets=$tickets, warningMinutes=$warningMinutes]';
+  String toString() => 'KdsSnapshotDTO[autoAccept=$autoAccept, autoPrint=$autoPrint, autoReceive=$autoReceive, criticalMinutes=$criticalMinutes, latestEventId=$latestEventId, notificationSound=$notificationSound, pendingOrders=$pendingOrders, restaurantId=$restaurantId, serverTime=$serverTime, station=$station, tickets=$tickets, warningMinutes=$warningMinutes]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'auto_accept'] = this.autoAccept;
       json[r'auto_print'] = this.autoPrint;
       json[r'auto_receive'] = this.autoReceive;
       json[r'critical_minutes'] = this.criticalMinutes;
@@ -115,6 +121,8 @@ class KdsSnapshotDTO {
       // Note 1: the values aren't checked for validity beyond being non-null.
       // Note 2: this code is stripped in release mode!
       assert(() {
+        assert(json.containsKey(r'auto_accept'), 'Required key "KdsSnapshotDTO[auto_accept]" is missing from JSON.');
+        assert(json[r'auto_accept'] != null, 'Required key "KdsSnapshotDTO[auto_accept]" has a null value in JSON.');
         assert(json.containsKey(r'auto_print'), 'Required key "KdsSnapshotDTO[auto_print]" is missing from JSON.');
         assert(json[r'auto_print'] != null, 'Required key "KdsSnapshotDTO[auto_print]" has a null value in JSON.');
         assert(json.containsKey(r'auto_receive'), 'Required key "KdsSnapshotDTO[auto_receive]" is missing from JSON.');
@@ -139,6 +147,7 @@ class KdsSnapshotDTO {
       }());
 
       return KdsSnapshotDTO(
+        autoAccept: mapValueOfType<bool>(json, r'auto_accept')!,
         autoPrint: mapValueOfType<bool>(json, r'auto_print')!,
         autoReceive: mapValueOfType<bool>(json, r'auto_receive')!,
         criticalMinutes: mapValueOfType<int>(json, r'critical_minutes')!,
@@ -197,6 +206,7 @@ class KdsSnapshotDTO {
 
   /// The list of required keys that must be present in a JSON.
   static const requiredKeys = <String>{
+    'auto_accept',
     'auto_print',
     'auto_receive',
     'critical_minutes',

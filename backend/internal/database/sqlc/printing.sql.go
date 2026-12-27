@@ -315,7 +315,7 @@ func (q *Queries) GetPrinter(ctx context.Context, id uuid.UUID) (Printer, error)
 }
 
 const getStationSetting = `-- name: GetStationSetting :one
-SELECT restaurant_id, station, auto_receive, auto_print, notification_sound, warning_minutes, critical_minutes, updated_at FROM station_settings
+SELECT restaurant_id, station, auto_receive, auto_print, notification_sound, warning_minutes, critical_minutes, updated_at, auto_accept FROM station_settings
 WHERE restaurant_id = $1 AND station = $2
 `
 
@@ -336,6 +336,7 @@ func (q *Queries) GetStationSetting(ctx context.Context, arg GetStationSettingPa
 		&i.WarningMinutes,
 		&i.CriticalMinutes,
 		&i.UpdatedAt,
+		&i.AutoAccept,
 	)
 	return i, err
 }
@@ -466,7 +467,7 @@ func (q *Queries) ListPrintersByRestaurant(ctx context.Context, restaurantID uui
 }
 
 const listStationSettings = `-- name: ListStationSettings :many
-SELECT restaurant_id, station, auto_receive, auto_print, notification_sound, warning_minutes, critical_minutes, updated_at FROM station_settings
+SELECT restaurant_id, station, auto_receive, auto_print, notification_sound, warning_minutes, critical_minutes, updated_at, auto_accept FROM station_settings
 WHERE restaurant_id = $1
 ORDER BY station
 `
@@ -489,6 +490,7 @@ func (q *Queries) ListStationSettings(ctx context.Context, restaurantID uuid.UUI
 			&i.WarningMinutes,
 			&i.CriticalMinutes,
 			&i.UpdatedAt,
+			&i.AutoAccept,
 		); err != nil {
 			return nil, err
 		}
@@ -651,23 +653,25 @@ func (q *Queries) UpdatePrinter(ctx context.Context, arg UpdatePrinterParams) (P
 
 const upsertStationSetting = `-- name: UpsertStationSetting :one
 INSERT INTO station_settings (
-    restaurant_id, station, auto_receive, auto_print, notification_sound,
+    restaurant_id, station, auto_receive, auto_accept, auto_print, notification_sound,
     warning_minutes, critical_minutes, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 ON CONFLICT (restaurant_id, station) DO UPDATE
 SET auto_receive = EXCLUDED.auto_receive,
+    auto_accept = EXCLUDED.auto_accept,
     auto_print = EXCLUDED.auto_print,
     notification_sound = EXCLUDED.notification_sound,
     warning_minutes = EXCLUDED.warning_minutes,
     critical_minutes = EXCLUDED.critical_minutes,
     updated_at = now()
-RETURNING restaurant_id, station, auto_receive, auto_print, notification_sound, warning_minutes, critical_minutes, updated_at
+RETURNING restaurant_id, station, auto_receive, auto_print, notification_sound, warning_minutes, critical_minutes, updated_at, auto_accept
 `
 
 type UpsertStationSettingParams struct {
 	RestaurantID      uuid.UUID `json:"restaurant_id"`
 	Station           string    `json:"station"`
 	AutoReceive       bool      `json:"auto_receive"`
+	AutoAccept        bool      `json:"auto_accept"`
 	AutoPrint         bool      `json:"auto_print"`
 	NotificationSound string    `json:"notification_sound"`
 	WarningMinutes    int32     `json:"warning_minutes"`
@@ -679,6 +683,7 @@ func (q *Queries) UpsertStationSetting(ctx context.Context, arg UpsertStationSet
 		arg.RestaurantID,
 		arg.Station,
 		arg.AutoReceive,
+		arg.AutoAccept,
 		arg.AutoPrint,
 		arg.NotificationSound,
 		arg.WarningMinutes,
@@ -694,6 +699,7 @@ func (q *Queries) UpsertStationSetting(ctx context.Context, arg UpsertStationSet
 		&i.WarningMinutes,
 		&i.CriticalMinutes,
 		&i.UpdatedAt,
+		&i.AutoAccept,
 	)
 	return i, err
 }

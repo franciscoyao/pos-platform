@@ -1,22 +1,28 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:pos_core/ops.dart';
 import 'package:pos_core/pos_core.dart';
 
 /// Admin session state persisted on-device (token, user and selected
 /// restaurant). All business data is fetched from the Go API.
-class AdminSession extends ChangeNotifier {
+class AdminSession extends ChangeNotifier implements OpsSession {
   AdminSession({required this.api, required this.database});
 
+  @override
   final PosApi api;
+  @override
   final AppDatabase database;
 
   bool ready = false;
   bool needsSetup = false;
   String? organizationName;
   String? token;
+  @override
   Map<String, dynamic>? user;
+  @override
   List<Map<String, dynamic>> restaurants = [];
+  @override
   String? selectedRestaurantId;
   String? startupError;
 
@@ -25,6 +31,21 @@ class AdminSession extends ChangeNotifier {
 
   bool get isAuthenticated => token != null && token!.isNotEmpty;
 
+  /// Role for the selected restaurant (owner/manager get full access).
+  @override
+  String roleFor(String restaurantId) {
+    final u = user;
+    if (u == null) return '';
+    if (jsonBool(u, 'is_owner')) return 'owner';
+    for (final m in jsonMapList(u['memberships'])) {
+      if (m['restaurant_id'] == restaurantId && !jsonBool(m, 'archived')) {
+        return jsonString(m, 'role');
+      }
+    }
+    return '';
+  }
+
+  @override
   Map<String, dynamic>? get selectedRestaurant {
     for (final r in restaurants) {
       if (r['id'] == selectedRestaurantId) return r;
@@ -98,6 +119,7 @@ class AdminSession extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
+  @override
   Future<void> selectRestaurant(String id) async {
     selectedRestaurantId = id;
     await _persistSelected();

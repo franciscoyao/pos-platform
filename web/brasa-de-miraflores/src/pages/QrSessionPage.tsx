@@ -27,20 +27,31 @@ export function QrSessionPage() {
   const [actionError, setActionError] = useState('');
   const loadedRef = useRef(false);
   const lastEventIdRef = useRef(0);
+  const requestSeq = useRef(0);
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
 
   const load = useCallback(async (initial: boolean) => {
     if (!sessionId) return;
+    const targetId = sessionId;
+    const seq = ++requestSeq.current;
     if (initial) {
       setLoading(true);
       setError('');
     }
     try {
-      const data = await getPublicQRSession(sessionId);
+      const data = await getPublicQRSession(targetId);
+      if (seq !== requestSeq.current || sessionIdRef.current !== targetId) {
+        return;
+      }
       loadedRef.current = true;
       setSession(data);
       setError('');
       setRefreshWarning(false);
     } catch (err) {
+      if (seq !== requestSeq.current || sessionIdRef.current !== targetId) {
+        return;
+      }
       if (initial && !loadedRef.current) {
         setError(
           err instanceof ApiError && err.status === 0
@@ -53,14 +64,24 @@ export function QrSessionPage() {
         setRefreshWarning(true);
       }
     } finally {
-      if (initial) setLoading(false);
+      if (
+        initial &&
+        seq === requestSeq.current &&
+        sessionIdRef.current === targetId
+      ) {
+        setLoading(false);
+      }
     }
   }, [sessionId, t]);
 
   useEffect(() => {
     loadedRef.current = false;
     lastEventIdRef.current = 0;
+    requestSeq.current += 1;
     void load(true);
+    return () => {
+      requestSeq.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -127,6 +148,8 @@ export function QrSessionPage() {
     setActionError('');
     try {
       const data = await requestPublicQRBill(sessionId);
+      if (sessionIdRef.current !== sessionId) return;
+      requestSeq.current += 1;
       setSession(data);
     } catch (err) {
       setActionError(

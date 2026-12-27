@@ -13,6 +13,7 @@ part of pos_core_api;
 class BillItemDTO {
   /// Returns a new [BillItemDTO] instance.
   BillItemDTO({
+    required this.allocatedCents,
     required this.billId,
     required this.course,
     required this.createdAt,
@@ -30,6 +31,8 @@ class BillItemDTO {
     required this.vatCents,
     required this.vatRateBps,
   });
+
+  int allocatedCents;
 
   String billId;
 
@@ -65,6 +68,7 @@ class BillItemDTO {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is BillItemDTO &&
+    other.allocatedCents == allocatedCents &&
     other.billId == billId &&
     other.course == course &&
     other.createdAt == createdAt &&
@@ -85,6 +89,7 @@ class BillItemDTO {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (allocatedCents.hashCode) +
     (billId.hashCode) +
     (course.hashCode) +
     (createdAt.hashCode) +
@@ -103,10 +108,11 @@ class BillItemDTO {
     (vatRateBps.hashCode);
 
   @override
-  String toString() => 'BillItemDTO[billId=$billId, course=$course, createdAt=$createdAt, id=$id, lineTotalCents=$lineTotalCents, modifiersText=$modifiersText, nameEn=$nameEn, namePt=$namePt, orderId=$orderId, orderItemId=$orderItemId, productId=$productId, quantity=$quantity, station=$station, unitPriceCents=$unitPriceCents, vatCents=$vatCents, vatRateBps=$vatRateBps]';
+  String toString() => 'BillItemDTO[allocatedCents=$allocatedCents, billId=$billId, course=$course, createdAt=$createdAt, id=$id, lineTotalCents=$lineTotalCents, modifiersText=$modifiersText, nameEn=$nameEn, namePt=$namePt, orderId=$orderId, orderItemId=$orderItemId, productId=$productId, quantity=$quantity, station=$station, unitPriceCents=$unitPriceCents, vatCents=$vatCents, vatRateBps=$vatRateBps]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'allocated_cents'] = this.allocatedCents;
       json[r'bill_id'] = this.billId;
       json[r'course'] = this.course;
       json[r'created_at'] = this.createdAt.toUtc().toIso8601String();
@@ -149,6 +155,8 @@ class BillItemDTO {
       // Note 1: the values aren't checked for validity beyond being non-null.
       // Note 2: this code is stripped in release mode!
       assert(() {
+        assert(json.containsKey(r'allocated_cents'), 'Required key "BillItemDTO[allocated_cents]" is missing from JSON.');
+        assert(json[r'allocated_cents'] != null, 'Required key "BillItemDTO[allocated_cents]" has a null value in JSON.');
         assert(json.containsKey(r'bill_id'), 'Required key "BillItemDTO[bill_id]" is missing from JSON.');
         assert(json[r'bill_id'] != null, 'Required key "BillItemDTO[bill_id]" has a null value in JSON.');
         assert(json.containsKey(r'course'), 'Required key "BillItemDTO[course]" is missing from JSON.');
@@ -182,6 +190,7 @@ class BillItemDTO {
       }());
 
       return BillItemDTO(
+        allocatedCents: mapValueOfType<int>(json, r'allocated_cents')!,
         billId: mapValueOfType<String>(json, r'bill_id')!,
         course: mapValueOfType<String>(json, r'course')!,
         createdAt: mapDateTime(json, r'created_at', r'')!,
@@ -245,6 +254,7 @@ class BillItemDTO {
 
   /// The list of required keys that must be present in a JSON.
   static const requiredKeys = <String>{
+    'allocated_cents',
     'bill_id',
     'course',
     'created_at',

@@ -18,7 +18,7 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 if ! command -v npm >/dev/null 2>&1; then
-  echo "error: npm is required to build the customer websites. Install Node.js 20+ (see docs/getting-started.md)." >&2
+  echo "error: npm is required to build the customer websites. Install Node.js ^20.19.0 or >=22.12.0 (see docs/getting-started.md)." >&2
   exit 1
 fi
 

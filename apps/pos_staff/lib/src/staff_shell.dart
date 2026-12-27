@@ -1,12 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pos_core/ops.dart';
 import 'package:pos_core/pos_core.dart';
 
-import 'pages/cashier_page.dart';
-import 'pages/kds_page.dart';
 import 'pages/kiosk_page.dart';
-import 'pages/waiter_page.dart';
 import 'staff_sections.dart';
-import 'state/staff_session.dart';
 
 class StaffShell extends StatefulWidget {
   const StaffShell({super.key, required this.session, required this.monitor});
@@ -50,9 +47,7 @@ class _StaffShellState extends State<StaffShell> {
                       const Icon(Icons.storefront_outlined, size: 40, color: PosColors.textMuted),
                       const SizedBox(height: 12),
                       Text(
-                        rest == null
-                            ? 'Sem restaurante atribuído'
-                            : 'Sem permissões ativas neste restaurante',
+                        rest == null ? 'Sem restaurante atribuído' : 'Sem permissões ativas neste restaurante',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
@@ -83,6 +78,9 @@ class _StaffShellState extends State<StaffShell> {
             ),
           );
         }
+        final hideTopBarOnPhone =
+            current == StaffMode.waiter &&
+            MediaQuery.sizeOf(context).width < 1000;
         return Scaffold(
           backgroundColor: current == StaffMode.kitchen || current == StaffMode.bar
               ? const Color(0xFF0B1724)
@@ -90,7 +88,8 @@ class _StaffShellState extends State<StaffShell> {
           body: SafeArea(
             child: Column(
               children: [
-                _StaffTopBar(session: session, monitor: widget.monitor),
+                if (!hideTopBarOnPhone)
+                  _StaffTopBar(session: session, monitor: widget.monitor),
                 Expanded(child: _buildBody(current, rest)),
               ],
             ),
@@ -104,9 +103,13 @@ class _StaffShellState extends State<StaffShell> {
     final session = widget.session;
     switch (mode) {
       case StaffMode.waiter:
-        return WaiterPage(key: ValueKey('waiter-$restaurantId'), session: session, monitor: widget.monitor);
-      case StaffMode.cashier:
-        return CashierPage(key: ValueKey('cashier-$restaurantId'), session: session, monitor: widget.monitor);
+        return WaiterPage(
+          key: ValueKey('waiter-$restaurantId'),
+          session: session,
+          monitor: widget.monitor,
+          onLogout: session.logout,
+          localPrinterEnabled: true,
+        );
       case StaffMode.kitchen:
         return KdsPage(
           key: ValueKey('kitchen-$restaurantId'),
@@ -139,7 +142,6 @@ class _StaffTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final modes = session.availableModes;
     final current = StaffMode.fromId(session.mode);
     final user = session.user ?? const <String, dynamic>{};
     final restaurant = session.selectedRestaurant;
@@ -196,39 +198,21 @@ class _StaffTopBar extends StatelessWidget {
               ),
             ),
           );
-          final modeBar = SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          final modeBadge = Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: PosColors.blue,
+              borderRadius: BorderRadius.circular(8),
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final m in modes)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => session.selectMode(m),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: current?.id == m
-                              ? PosColors.blue
-                              : Colors.white.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(StaffMode.fromId(m)?.icon ?? Icons.circle, size: 16, color: Colors.white),
-                            const SizedBox(width: 6),
-                            Text(
-                              StaffMode.fromId(m)?.label ?? m,
-                              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                Icon(current?.icon ?? Icons.circle, size: 16, color: Colors.white),
+                const SizedBox(width: 6),
+                Text(
+                  current?.label ?? '',
+                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                ),
               ],
             ),
           );
@@ -270,7 +254,7 @@ class _StaffTopBar extends StatelessWidget {
                       children: [
                         restaurantPicker(expanded: false),
                         const SizedBox(width: 12),
-                        Expanded(child: modeBar),
+                        modeBadge,
                       ],
                     ),
                   ),
@@ -301,10 +285,14 @@ class _StaffTopBar extends StatelessWidget {
                   trailing,
                 ],
               ),
-              const SizedBox(height: 8),
-              restaurantPicker(expanded: true),
-              const SizedBox(height: 8),
-              modeBar,
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(child: restaurantPicker(expanded: true)),
+                  const SizedBox(width: 8),
+                  modeBadge,
+                ],
+              ),
             ],
           );
         },

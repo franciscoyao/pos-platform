@@ -96,7 +96,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: station,
+                          initialValue: station,
                           decoration: const InputDecoration(labelText: 'Estação'),
                           items: const [
                             DropdownMenuItem(value: 'kitchen', child: Text('Cozinha')),
@@ -109,7 +109,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonFormField<int>(
-                          value: paper,
+                          initialValue: paper,
                           decoration: const InputDecoration(labelText: 'Largura do papel'),
                           items: const [
                             DropdownMenuItem(value: 80, child: Text('80 mm')),
@@ -162,7 +162,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Impressora guardada.');
       await _load();
     }
@@ -180,6 +180,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
     if (rest == null) return;
     final key = jsonString(station, 'station', 'kitchen');
     var autoReceive = jsonBool(station, 'auto_receive');
+    var autoAccept = jsonBool(station, 'auto_accept');
     var autoPrint = jsonBool(station, 'auto_print');
     var sound = jsonString(station, 'notification_sound', 'alert');
     final warning = TextEditingController(text: '${jsonInt(station, 'warning_minutes', 10)}');
@@ -206,13 +207,20 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
+                    title: const Text('Aceitação automática'),
+                    subtitle: const Text('Aceita automaticamente os pedidos ao chegar à estação.'),
+                    value: autoAccept,
+                    onChanged: (v) => setLocal(() => autoAccept = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
                     title: const Text('Impressão automática'),
                     subtitle: const Text('Envia talões para as impressoras ativas desta estação.'),
                     value: autoPrint,
                     onChanged: (v) => setLocal(() => autoPrint = v),
                   ),
                   DropdownButtonFormField<String>(
-                    value: ['alert', 'chime', 'none'].contains(sound) ? sound : 'alert',
+                    initialValue: ['alert', 'chime', 'none'].contains(sound) ? sound : 'alert',
                     decoration: const InputDecoration(labelText: 'Som de notificação'),
                     items: const [
                       DropdownMenuItem(value: 'alert', child: Text('Alerta')),
@@ -248,6 +256,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
                     '/api/v1/restaurants/$rest/station-settings/$key',
                     body: {
                       'auto_receive': autoReceive,
+                      'auto_accept': autoAccept,
                       'auto_print': autoPrint,
                       'notification_sound': sound,
                       'warning_minutes': warn,
@@ -265,7 +274,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
         ),
       ),
     );
-    if (saved == true) {
+    if (saved == true && mounted) {
       showSnack(context, 'Estação atualizada.');
       await _load();
     }
@@ -276,10 +285,11 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
       await widget.session.api.postJson('/api/v1/printers/${printer['id']}/test', body: {
         'idempotency_key': 'test-${DateTime.now().microsecondsSinceEpoch}',
       });
+      if (!mounted) return;
       showSnack(context, 'Página de teste enfileirada para ${jsonString(printer, 'name')}.');
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -288,7 +298,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
       await widget.session.api.putJson('/api/v1/printers/${printer['id']}/enabled', body: {'enabled': enabled});
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -299,7 +309,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
       await widget.session.api.deleteJson('/api/v1/printers/${printer['id']}');
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -354,7 +364,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
         showSnack(context, status == 'printed' ? 'Confirmado como impresso.' : 'Marcado como não impresso.');
       }
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -363,7 +373,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
       await widget.session.api.postJson('/api/v1/print-jobs/${job['id']}/retry');
       await _load();
     } on PosApiException catch (e) {
-      showSnack(context, e.message, error: true);
+      if (mounted) showSnack(context, e.message, error: true);
     }
   }
 
@@ -418,6 +428,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
                             const SizedBox(height: 2),
                             Text(
                               '${jsonBool(st, 'auto_receive') ? 'Receção automática' : 'Receção manual (em espera)'} · '
+                              '${jsonBool(st, 'auto_accept') ? 'Aceitação automática' : 'Aceitação manual'} · '
                               '${jsonBool(st, 'auto_print') ? 'Impressão automática' : 'Impressão manual'} · '
                               'som ${jsonString(st, 'notification_sound')} · aviso ${jsonInt(st, 'warning_minutes')} min / crítico ${jsonInt(st, 'critical_minutes')} min',
                               style: const TextStyle(fontSize: 12.5, color: PosColors.textSecondary),
