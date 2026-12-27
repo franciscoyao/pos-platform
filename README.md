@@ -19,6 +19,15 @@ Multi-restaurant point-of-sale platform: Go API + PostgreSQL 18 + Caddy + Docker
 
 Intentionally outside scope: certified fiscal document issuance (see [docs/printing.md](docs/printing.md)), online card payments, and a hosted cloud deployment.
 
+## Download prebuilt apps
+
+GitHub Releases provide downloadable builds for **POS Admin** and **POS Staff** with the deployed API base URL compiled in: https://github.com/franciscoyao/pos-platform/releases/latest
+
+- **POS Admin:** macOS, Windows, Linux
+- **POS Staff:** macOS, Windows, Linux, and Android APK
+
+Because the repository is private, downloads require a GitHub account with repository access. To build and publish a new release, run the **Release downloadable apps** workflow (`.github/workflows/release-apps.yml`) with the API base URL and release tag.
+
 ## What is in the repository
 
 | Area | Item | Where |
