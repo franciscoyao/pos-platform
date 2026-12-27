@@ -54,3 +54,5 @@ If you already clicked **Move to Bin**, restore the app from the Bin (right-clic
 ## Why this happens
 
 The release builds do not have an Apple Developer ID signature or notarization ticket, so Gatekeeper treats a freshly downloaded copy as untrusted. Removing the quarantine flag tells macOS this copy was explicitly approved by you. A future release can avoid this prompt by signing with a Developer ID certificate and notarizing the apps with Apple.
+
+A free Apple ID / Personal Team cannot remove this prompt for distributed builds. Clean signed and notarized releases require the paid Apple Developer Program, a **Developer ID Application** certificate, hardened runtime, notarization and stapling — see [macOS app signing](macos-signing.md) for the full steps, helper script (`scripts/sign-notarize-macos-app.sh`) and GitHub Actions secrets.

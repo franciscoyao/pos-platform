@@ -26,6 +26,14 @@ deploy/
 
 ## First deployment
 
+One-command setup (writes `.env` with a generated strong `POSTGRES_PASSWORD` and the public URLs, builds both websites and starts the production stack):
+
+```sh
+./scripts/configure-urls.sh https://pos.example.com --deploy
+```
+
+See [docs/oracle-cloud-setup.md](../docs/oracle-cloud-setup.md) for the full Oracle Cloud walkthrough and app release/signing steps. Manual equivalent:
+
 ```sh
 # Copy the project to the server, then from the repository root:
 cp deploy/env.production.example .env

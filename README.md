@@ -15,7 +15,7 @@ Multi-restaurant point-of-sale platform: Go API + PostgreSQL 18 + Caddy + Docker
 - **Kiosk:** dedicated customer-facing PT/EN mode with photo menu, idle return to the start screen, owner/manager admin PIN for sign-out and printer settings, optional email/NIF checkout, and automatic local ESC/POS customer ticket printing.
 - **Customer websites:** two independent PT/EN React sites with restaurant homepage, Dine-In/Takeaway menus, takeaway ordering and tracking, QR table ordering/shared sessions, and table reservations. No online payments or card data.
 - **Printing:** server-side station print queue for Epson TM-m30II-compatible LAN printers, plus local printer configuration on kiosk and waiter devices supporting LAN on every platform and native Bluetooth/USB transports per platform. Fiscal issuance remains separate and pending.
-- **Deployment:** Docker Compose local stack and production overlay under `deploy/`; repository is private on GitHub. No public cloud deployment is performed by this repository.
+- **Deployment:** Docker Compose local stack and production overlay under `deploy/`; repository is private on GitHub. `scripts/configure-urls.sh` sets every public URL/API value in one command, and [docs/oracle-cloud-setup.md](docs/oracle-cloud-setup.md) covers a future Oracle Cloud deployment.
 
 Intentionally outside scope: certified fiscal document issuance (see [docs/printing.md](docs/printing.md)), online card payments, and a hosted cloud deployment.
 
@@ -26,7 +26,21 @@ GitHub Releases provide downloadable builds for **POS Admin** and **POS Staff** 
 - **POS Admin:** macOS, Windows, Linux
 - **POS Staff:** macOS, Windows, Linux, and Android APK
 
-Because the repository is private, downloads require a GitHub account with repository access. On macOS, if Gatekeeper blocks the first launch, run `bash scripts/macos-open-pos-app.sh pos_admin` (or `pos_staff`); see [docs/macos-app-install.md](docs/macos-app-install.md). To build and publish a new release, run the **Release downloadable apps** workflow (`.github/workflows/release-apps.yml`) with the API base URL and release tag.
+Because the repository is private, downloads require a GitHub account with repository access. On macOS, if Gatekeeper blocks the first launch, run `bash scripts/macos-open-pos-app.sh pos_admin` (or `pos_staff`); see [docs/macos-app-install.md](docs/macos-app-install.md) and [docs/macos-signing.md](docs/macos-signing.md) for Apple ID / Developer ID signing. To build and publish a new release with a new API URL compiled in, run `./scripts/configure-urls.sh https://your-domain.example --release v0.2.0` (or dispatch the **Release downloadable apps** workflow `.github/workflows/release-apps.yml` with the API base URL and release tag).
+
+## One-command URL setup
+
+`scripts/configure-urls.sh` updates `SITE_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT`, `APP_ENV`, all `CUSTOMER_BASE_URL*` values and `POSTGRES_PASSWORD` in `.env`, then optionally deploys and/or triggers an app release:
+
+```sh
+# On the server: write .env, build both websites, start the production stack
+./scripts/configure-urls.sh https://pos.example.com --deploy
+
+# On your Mac: publish downloads with that API URL compiled into the Flutter apps
+./scripts/configure-urls.sh https://pos.example.com --release v0.2.0
+```
+
+Full Oracle Cloud walkthrough, verification, migration and troubleshooting: [docs/oracle-cloud-setup.md](docs/oracle-cloud-setup.md). A `--release`-only run does not modify your local `.env`; `--deploy` and `--env-file` runs do.
 
 ## What is in the repository
 
@@ -54,7 +68,7 @@ Because the repository is private, downloads require a GitHub account with repos
 | Flutter core | Design system: white workspace, dark navy navigation, blue actions, shared widgets | `apps/packages/pos_core/lib/src/theme`, `lib/src/widgets` |
 | Flutter apps | Admin: setup/login, Dashboard, Sala & Caixa, Cozinha/Bar KDS, Restaurantes, Menus, Mesas e QR, Reservas, Equipa, Impressoras, Turnos, Relatórios, Definições | `apps/pos_admin` |
 | Flutter apps | Staff: operational-role login, Waiter, Cashier, Kitchen, Bar, dedicated Quiosque kiosk, per-restaurant local waiter printer settings | `apps/pos_staff` |
-| Scripts | Setup, start/stop, database backup and verified restore, code generation, customer website build and picture optimizer, production deploy wrapper | `scripts/` |
+| Scripts | Setup, start/stop, database backup and verified restore, code generation, customer website build and picture optimizer, URL configuration (`configure-urls.sh`), production deploy wrapper, macOS Gatekeeper helper (`macos-open-pos-app.sh`) and Developer ID sign/notarize helper (`sign-notarize-macos-app.sh`) | `scripts/` |
 | Deployment | Caddy config, production Compose overlay, production env template and server runbook | `deploy/` |
 | Customer websites | Two independent React + Vite + TypeScript + Tailwind apps (PT/EN): homepage, menus, takeaway cart/checkout/tracking, reservations and QR ordering/session pages | `web/brasa-de-miraflores`, `web/brasa-quente` |
 
@@ -253,7 +267,7 @@ pos-platform/
 ├── web/brasa-de-miraflores/  # Independent React customer website (served at /brasa-de-miraflores/)
 ├── web/brasa-quente/         # Independent React customer website (served at /brasa-quente/)
 ├── openapi/                  # Generated openapi.yaml + openapi.json (128 /api/v1 paths)
-├── scripts/                  # setup, start, stop, reset-db, generate, generate-dart-client, build-customer, site-pictures, import-profiles, backup/restore, deploy-prod
+├── scripts/                  # setup, start, stop, reset-db, generate, generate-dart-client, build-customer, site-pictures, import-profiles, backup/restore, deploy-prod, configure-urls, macos-open-pos-app, sign-notarize-macos-app
 ├── docs/
 │   ├── getting-started.md    # Step-by-step beginner guide
 │   ├── architecture.md       # How the pieces fit together
@@ -262,6 +276,9 @@ pos-platform/
 │   ├── reports.md            # Management reports, filters, definitions and exports
 │   ├── website-content.md    # Editable website content, media, profiles and verification
 │   ├── operations.md         # Schedules, current menus, pauses, kiosk terminal, KDS holds, dashboard, backups
+│   ├── oracle-cloud-setup.md # One-command URL/API setup and future Oracle Cloud deployment guide
+│   ├── macos-app-install.md  # Opening ad-hoc signed macOS releases (Gatekeeper helper)
+│   ├── macos-signing.md      # Apple ID vs Developer ID, signing, notarization, stapling and CI secrets
 │   ├── versions.md           # Pinned versions and verification environment
 │   └── design.md             # Palette, typography, spacing, components
 ├── deploy/
@@ -280,9 +297,9 @@ pos-platform/
 |-------------|---------|-------|
 | Development | Mac (Apple Silicon or Intel) | Docker Desktop; Flutter Admin on macOS; Staff on Android emulator/device, iOS simulator or macOS desktop |
 | Testing / initial server | Linux x86-64 | Docker Engine + Compose plugin; set a real `POSTGRES_PASSWORD`; Flutter Admin/Staff on Linux desktop (`flutter build linux` runs on Linux only) |
-| Future deployment | Oracle Cloud ARM64 | Same stack; `linux/arm64` images are published for every dependency |
+| Future deployment | Oracle Cloud ARM64 | Same stack; `linux/arm64` images are published for every dependency; follow [docs/oracle-cloud-setup.md](docs/oracle-cloud-setup.md) |
 
-To run on a Linux server, follow [deploy/README.md](deploy/README.md). In short: install Node.js `^20.19.0 || >=22.12.0` and Docker Engine + Compose plugin (v2.24+), copy the repository, create `.env` from `deploy/env.production.example` with a strong `POSTGRES_PASSWORD`, set `SITE_ADDRESS` to your domain and the per-restaurant customer base URLs, then run `./scripts/deploy-prod.sh` (or `make prod-up`). The production overlay removes published DB/API ports and Caddy obtains HTTPS certificates automatically. No paid services are required.
+To run on a Linux server, follow [deploy/README.md](deploy/README.md) or the Oracle Cloud walkthrough in [docs/oracle-cloud-setup.md](docs/oracle-cloud-setup.md). In short: install Node.js `^20.19.0 || >=22.12.0` and Docker Engine + Compose plugin (v2.24+), copy the repository, then run `./scripts/configure-urls.sh https://your-domain.example --deploy` (writes `.env` with a generated strong `POSTGRES_PASSWORD` and all URL values, builds the websites and starts the stack) or configure `.env` manually from `deploy/env.production.example` and run `./scripts/deploy-prod.sh` (or `make prod-up`). The production overlay removes published DB/API ports and Caddy obtains HTTPS certificates automatically. No paid services are required.
 
 ## Versions
 
@@ -297,6 +314,9 @@ Pinned and recorded in [docs/versions.md](docs/versions.md): Go 1.27, Chi v5.5.0
 - [Website content](docs/website-content.md) — editable restaurant content, opening periods/overrides, media optimization, profiles and publish preview
 - [Operations](docs/operations.md) — per-service schedules, current menus, temporary pauses, kiosk terminal and admin PIN controls, menu availability/sharing/bulk prices, image policy, KDS holds/takeaway states, dashboard, reliability, backup/restore and verification
 - [Printing](docs/printing.md) — Epson TM-m30II compatibility, station print flow, kiosk and waiter LAN/Bluetooth/USB printing, platform setup checklists, hardware caveats, fiscal pending
+- [Oracle Cloud setup](docs/oracle-cloud-setup.md) — one-command URL/API configuration (`scripts/configure-urls.sh`), Oracle VM setup, DNS/firewall, deploy, verification, migration, app release, backups and troubleshooting
+- [Opening POS apps on macOS](docs/macos-app-install.md) — Gatekeeper workaround for ad-hoc signed releases
+- [macOS signing and notarization](docs/macos-signing.md) — free Apple ID vs paid Developer ID, certificate creation, notarytool, stapling, helper script and GitHub Actions secrets
 - [Versions](docs/versions.md) — pinned versions and verification environment
 - [Design](docs/design.md) — palette, typography, spacing, components and usage rules
 - [OpenAPI](openapi/README.md) — generated spec and how to refresh it and the Dart client
