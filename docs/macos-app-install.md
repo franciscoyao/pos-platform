@@ -25,7 +25,7 @@ bash scripts/macos-open-pos-app.sh ~/Downloads/pos-admin-macos-universal.zip
 bash scripts/macos-open-pos-app.sh ~/Downloads/pos_admin.app
 ```
 
-The script searches `Downloads`, `Desktop`, `Applications` and the current directory, removes `com.apple.quarantine` from the app bundle, and opens it. It does not disable Gatekeeper and does not use `sudo`.
+The script searches `Downloads`, `Desktop`, `Applications` and the current directory, extracts the matching macOS zip automatically when needed, removes `com.apple.quarantine` from the app bundle, and opens it. It does not disable Gatekeeper and does not use `sudo`.
 
 ## Manual alternative
 

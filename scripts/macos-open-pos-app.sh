@@ -43,6 +43,37 @@ find_app() {
   return 1
 }
 
+find_zip() {
+  local name="$1"
+  local zip
+  for zip in \
+    "$HOME/Downloads"/pos-*macos*.zip \
+    "$HOME/Downloads"/pos_*macos*.zip \
+    "$PWD"/pos-*macos*.zip \
+    "$PWD"/pos_*macos*.zip; do
+    [[ -f "$zip" ]] || continue
+    if unzip -Z1 "$zip" 2>/dev/null | grep -q "^${name}\\.app/$"; then
+      printf '%s\n' "$zip"
+      return 0
+    fi
+  done
+  return 1
+}
+
+resolve_named_app() {
+  local name="$1"
+  local app zip
+  if app="$(find_app "$name")"; then
+    printf '%s\n' "$app"
+    return 0
+  fi
+  if zip="$(find_zip "$name")"; then
+    extract_zip "$zip"
+    return 0
+  fi
+  return 1
+}
+
 open_one() {
   local target="$1"
   local app=""
@@ -61,8 +92,8 @@ open_one() {
       return 1
     fi
   else
-    app="$(find_app "$target")" || {
-      echo "error: ${target}.app not found. Unzip the release archive first, or pass the .app/.zip path." >&2
+    app="$(resolve_named_app "$target")" || {
+      echo "error: ${target}.app not found, and no matching macOS zip was found in Downloads or the current directory. Unzip the release archive first, or pass the .app/.zip path." >&2
       return 1
     }
   fi
@@ -86,10 +117,10 @@ case "$target" in
     ;;
   all)
     for name in pos_admin pos_staff; do
-      if app="$(find_app "$name")"; then
+      if app="$(resolve_named_app "$name")"; then
         open_one "$app"
       else
-        echo "Skipping $name: ${name}.app not found." >&2
+        echo "Skipping $name: ${name}.app and matching macOS zip not found." >&2
       fi
     done
     ;;
