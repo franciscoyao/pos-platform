@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../api/pos_api.dart';
 import '../local/app_database.dart';
+import 'device_printer.dart';
 
 /// Outcome of one print worker cycle.
 enum PrintCycleOutcome { idle, printed, failed, needsReview, offline }
@@ -53,8 +54,10 @@ class PrintWorker {
     required this.printerId,
     this.station = '',
     RawPrinterTransport? transport,
+    DevicePrinterService? devicePrinterService,
     this.printTimeout = const Duration(seconds: 5),
-  }) : transport = transport ?? tcpPrinterTransport;
+  }) : transport = transport ?? tcpPrinterTransport,
+       devicePrinterService = devicePrinterService ?? DevicePrinterService();
 
   final PosApi api;
   final AppDatabase database;
@@ -62,6 +65,7 @@ class PrintWorker {
   final String printerId;
   final String station;
   final RawPrinterTransport transport;
+  final DevicePrinterService devicePrinterService;
   final Duration printTimeout;
 
   String _doneKey(String jobId) => 'print_done_$jobId';
@@ -103,8 +107,22 @@ class PrintWorker {
     }
 
     final payload = base64Decode(jobMap['payload_base64'] as String? ?? '');
+    final connType = parseDevicePrinterKind(
+      (jobMap['printer_connection_type'] as String? ?? 'lan'),
+    );
     final host = jobMap['printer_ip'] as String? ?? '';
     final port = (jobMap['printer_port'] as num?)?.toInt() ?? 9100;
+    final deviceAddress = jobMap['printer_device_address'] as String? ?? '';
+    final deviceName = jobMap['printer_device_name'] as String? ?? '';
+    final targetLabel = switch (connType) {
+      DevicePrinterKind.lan => '$host:$port',
+      DevicePrinterKind.wifi => 'Wi-Fi $host:$port',
+      DevicePrinterKind.bluetooth =>
+        deviceName.isNotEmpty
+            ? 'Bluetooth $deviceName ($deviceAddress)'
+            : 'Bluetooth $deviceAddress',
+      DevicePrinterKind.usb => 'USB $deviceName',
+    };
 
     // Persist the attempt before sending bytes. If the app crashes or the
     // network drops mid-flight, the next run marks the job for staff review.
@@ -116,9 +134,21 @@ class PrintWorker {
     );
 
     try {
-      await transport(host, port, Uint8List.fromList(payload), printTimeout);
+      final bytes = Uint8List.fromList(payload);
+      if (connType.isNetwork) {
+        await transport(host, port, bytes, printTimeout);
+      } else {
+        await devicePrinterService.send(
+          DevicePrinterConfig(
+            kind: connType,
+            deviceAddress: deviceAddress,
+            deviceName: deviceName,
+          ),
+          bytes,
+        );
+      }
     } catch (error) {
-      final message = 'Falha ao comunicar com a impressora $host:$port ($error).';
+      final message = 'Falha ao comunicar com a impressora $targetLabel ($error).';
       // The transport failed before a confirmed print; clear the attempt so a
       // server-side retry of this same job can print normally.
       await database.deleteDraft(_attemptKey(jobId));

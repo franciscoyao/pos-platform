@@ -88,20 +88,29 @@ class AppDatabase extends _$AppDatabase {
     DateTime? now,
   }) async {
     final timestamp = (now ?? DateTime.now()).toUtc();
-    final existing = await (select(localDrafts)
-          ..where((t) => t.id.equals(id)))
-        .getSingleOrNull();
-    await into(localDrafts).insertOnConflictUpdate(
-      LocalDraftsCompanion.insert(
-        id: id,
-        draftType: draftType,
-        restaurantId: Value(restaurantId ?? existing?.restaurantId),
-        payload: payload,
-        createdAt: existing?.createdAt ?? timestamp,
-        updatedAt: timestamp,
-      ),
-    );
-    return (select(localDrafts)..where((t) => t.id.equals(id))).getSingle();
+    // Single statement keeps hot edits (basket changes, print attempts) to one
+    // round trip while preserving createdAt and a previously stored restaurant.
+    final rows = await customSelect(
+      'INSERT INTO local_drafts '
+      '(id, draft_type, restaurant_id, payload, created_at, updated_at) '
+      'VALUES (?, ?, ?, ?, ?, ?) '
+      'ON CONFLICT(id) DO UPDATE SET '
+      'draft_type = excluded.draft_type, '
+      'restaurant_id = COALESCE(excluded.restaurant_id, local_drafts.restaurant_id), '
+      'payload = excluded.payload, '
+      'updated_at = excluded.updated_at '
+      'RETURNING id, draft_type, restaurant_id, payload, created_at, updated_at',
+      variables: [
+        Variable<String>(id),
+        Variable<String>(draftType),
+        Variable<String>(restaurantId),
+        Variable<String>(payload),
+        Variable<DateTime>(timestamp),
+        Variable<DateTime>(timestamp),
+      ],
+      readsFrom: {localDrafts},
+    ).get();
+    return localDrafts.map(rows.single.data);
   }
 
   Future<LocalDraft?> draftById(String id) {

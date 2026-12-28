@@ -31,8 +31,32 @@ export function TrackingPage() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    let inFlight = false;
+    let pending = false;
+
+    const hidden = () =>
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+    function schedule() {
+      if (cancelled || stopped || inFlight || hidden()) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void tick();
+      }, 5000);
+    }
 
     async function tick() {
+      if (cancelled || stopped) return;
+      if (inFlight) {
+        pending = true;
+        return;
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      inFlight = true;
       try {
         const data = await getPublicOrder(reference);
         if (cancelled) return;
@@ -43,7 +67,6 @@ export function TrackingPage() {
         setLoading(false);
         if (TERMINAL.includes(data.status)) {
           stopped = true;
-          return;
         }
       } catch (err) {
         if (cancelled) return;
@@ -57,19 +80,42 @@ export function TrackingPage() {
           );
           setLoading(false);
           stopped = true;
-          return;
+        } else {
+          setRefreshWarning(true);
         }
-        setRefreshWarning(true);
+      } finally {
+        inFlight = false;
       }
-      if (!stopped && !cancelled) {
-        timer = setTimeout(() => void tick(), 5000);
+      if (cancelled || stopped) return;
+      if (pending) {
+        pending = false;
+        void tick();
+        return;
       }
+      schedule();
+    }
+
+    function onVisibilityChange() {
+      if (hidden()) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        return;
+      }
+      void tick();
     }
 
     void tick();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [reference, reloadKey, t]);
 

@@ -101,6 +101,18 @@ func (s *server) productDTOFromFields(ctx context.Context, q *sqlc.Queries, fiel
 	if err != nil {
 		return productDTO{}, err
 	}
+	dtos := make([]productModifierGroupDTO, 0, len(groups))
+	for _, g := range groups {
+		dtos = append(dtos, productModifierGroupDTO{
+			ID: g.ID.String(), NamePt: g.NamePt, NameEn: g.NameEn,
+			Required: g.Required, MinSelections: int(g.MinSelections),
+			MaxSelections: int(g.MaxSelections), SortOrder: int(g.SortOrder),
+		})
+	}
+	return productDTOFromFieldsWithGroups(fields, hasPhoto, dtos), nil
+}
+
+func productDTOFromFieldsWithGroups(fields sqlc.Product, hasPhoto bool, groups []productModifierGroupDTO) productDTO {
 	out := productDTO{
 		ID:                 fields.ID.String(),
 		MenuID:             fields.MenuID.String(),
@@ -142,14 +154,10 @@ func (s *server) productDTOFromFields(ctx context.Context, q *sqlc.Queries, fiel
 		out.AvailableDays = []int{}
 	}
 	for _, g := range groups {
-		out.ModifierGroupIDs = append(out.ModifierGroupIDs, g.ID.String())
-		out.ModifierGroups = append(out.ModifierGroups, productModifierGroupDTO{
-			ID: g.ID.String(), NamePt: g.NamePt, NameEn: g.NameEn,
-			Required: g.Required, MinSelections: int(g.MinSelections),
-			MaxSelections: int(g.MaxSelections), SortOrder: int(g.SortOrder),
-		})
+		out.ModifierGroupIDs = append(out.ModifierGroupIDs, g.ID)
+		out.ModifierGroups = append(out.ModifierGroups, g)
 	}
-	return out, nil
+	return out
 }
 
 func (s *server) productDTO(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (productDTO, error) {
@@ -161,8 +169,8 @@ func (s *server) productDTO(ctx context.Context, q *sqlc.Queries, id uuid.UUID) 
 	return s.productDTOFromFields(ctx, q, fields, row.HasPhoto)
 }
 
-func (s *server) productDTOFromListRow(ctx context.Context, q *sqlc.Queries, row sqlc.ListProductsByMenuRow) (productDTO, error) {
-	fields := sqlc.Product{
+func productFieldsFromListRow(row sqlc.ListProductsByMenuRow) sqlc.Product {
+	return sqlc.Product{
 		ID: row.ID, MenuID: row.MenuID, CategoryID: row.CategoryID, NamePt: row.NamePt,
 		NameEn: row.NameEn, DescriptionPt: row.DescriptionPt, DescriptionEn: row.DescriptionEn,
 		PriceCents: row.PriceCents, VatRateBps: row.VatRateBps, Allergens: row.Allergens,
@@ -172,7 +180,6 @@ func (s *server) productDTOFromListRow(ctx context.Context, q *sqlc.Queries, row
 		AvailableStartTime: row.AvailableStartTime, AvailableEndTime: row.AvailableEndTime,
 		DailySpecial: row.DailySpecial, SharedKey: row.SharedKey,
 	}
-	return s.productDTOFromFields(ctx, q, fields, row.HasPhoto)
 }
 
 func productFieldsFromGetRow(row sqlc.GetProductRow) sqlc.Product {
@@ -197,6 +204,24 @@ func (s *server) menuDetail(ctx context.Context, q *sqlc.Queries, menu sqlc.Menu
 	if err != nil {
 		return menuDetailDTO{}, err
 	}
+	groupsByProduct := make(map[uuid.UUID][]productModifierGroupDTO, len(products))
+	if len(products) > 0 {
+		productIDs := make([]uuid.UUID, 0, len(products))
+		for _, p := range products {
+			productIDs = append(productIDs, p.ID)
+		}
+		groupRows, err := q.ListModifierGroupsForProducts(ctx, productIDs)
+		if err != nil {
+			return menuDetailDTO{}, err
+		}
+		for _, g := range groupRows {
+			groupsByProduct[g.ProductID] = append(groupsByProduct[g.ProductID], productModifierGroupDTO{
+				ID: g.ID.String(), NamePt: g.NamePt, NameEn: g.NameEn,
+				Required: g.Required, MinSelections: int(g.MinSelections),
+				MaxSelections: int(g.MaxSelections), SortOrder: int(g.SortOrder),
+			})
+		}
+	}
 	detail := menuDetailDTO{
 		ID:             menu.ID.String(),
 		RestaurantID:   menu.RestaurantID.String(),
@@ -218,11 +243,7 @@ func (s *server) menuDetail(ctx context.Context, q *sqlc.Queries, menu sqlc.Menu
 		detail.Categories = append(detail.Categories, toCategoryDTO(c))
 	}
 	for _, p := range products {
-		dto, err := s.productDTOFromListRow(ctx, q, p)
-		if err != nil {
-			return menuDetailDTO{}, err
-		}
-		detail.Products = append(detail.Products, dto)
+		detail.Products = append(detail.Products, productDTOFromFieldsWithGroups(productFieldsFromListRow(p), p.HasPhoto, groupsByProduct[p.ID]))
 	}
 	return detail, nil
 }

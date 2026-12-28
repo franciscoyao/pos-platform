@@ -34,6 +34,7 @@ export function Header() {
             <img
               src={site.logo}
               alt={site.brand}
+              decoding="async"
               className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-[0_10px_24px_-14px_rgba(0,0,0,0.7)] ring-1 ring-black/10 sm:h-11 sm:w-11"
             />
             <span className="min-w-0">

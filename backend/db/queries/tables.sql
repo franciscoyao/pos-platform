@@ -67,3 +67,6 @@ DELETE FROM dining_tables WHERE id = $1;
 
 -- name: CountTablesByZone :one
 SELECT count(*)::bigint FROM dining_tables WHERE zone_id = $1;
+
+-- name: ListDiningTablesByIDs :many
+SELECT * FROM dining_tables WHERE id = ANY(sqlc.arg(table_ids)::uuid[]);

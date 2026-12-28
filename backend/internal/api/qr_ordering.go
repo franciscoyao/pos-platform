@@ -105,7 +105,7 @@ func (s *server) publicQRSessionSnapshot(ctx context.Context, q *sqlc.Queries, r
 	if err != nil {
 		return publicQRSessionDTO{}, err
 	}
-	orders, err := q.ListOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
+	orders, err := q.ListOrdersBySessionWithMerged(ctx, session.ID)
 	if err != nil {
 		return publicQRSessionDTO{}, err
 	}
@@ -127,13 +127,11 @@ func (s *server) publicQRSessionSnapshot(ctx context.Context, q *sqlc.Queries, r
 		ClosedAt:           optionalTime(session.ClosedAt),
 		UpdatedAt:          session.UpdatedAt,
 	}
-	for _, o := range orders {
-		dto, err := publicOrderDTOFor(ctx, q, o, rest)
-		if err != nil {
-			return publicQRSessionDTO{}, err
-		}
-		out.Orders = append(out.Orders, dto)
+	batchOrders, err := publicOrderDTOsForOrders(ctx, q, orders, rest)
+	if err != nil {
+		return publicQRSessionDTO{}, err
 	}
+	out.Orders = append(out.Orders, batchOrders...)
 	var bill sqlc.Bill
 	bill, err = q.GetOpenBillBySession(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -504,11 +502,11 @@ func (s *server) submitPublicQROrder(ctx context.Context, rest sqlc.Restaurant, 
 			}
 			return errUnprocessable(msg)
 		}
-		priced, err := resolveOrderItems(ctx, q, rest.ID, "dine_in", body.Items)
+		priced, err := resolveOrderItemsForRestaurant(ctx, q, currentRest, "dine_in", body.Items)
 		if err != nil {
 			return err
 		}
-		count, err := q.CountOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: current.ID, Valid: true})
+		count, err := q.CountOrdersBySessionWithMerged(ctx, current.ID)
 		if err != nil {
 			return err
 		}

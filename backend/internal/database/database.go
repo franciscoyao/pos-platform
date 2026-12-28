@@ -20,6 +20,9 @@ func Connect(ctx context.Context, cfg config.DB, logger *slog.Logger) (*pgxpool.
 	if err != nil {
 		return nil, fmt.Errorf("parse database config: %w", err)
 	}
+	if cfg.MaxConns > 0 {
+		poolCfg.MaxConns = cfg.MaxConns
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {

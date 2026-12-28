@@ -52,7 +52,7 @@ export function QrSessionPage() {
       if (seq !== requestSeq.current || sessionIdRef.current !== targetId) {
         return;
       }
-      if (initial && !loadedRef.current) {
+      if (!loadedRef.current) {
         setError(
           err instanceof ApiError && err.status === 0
             ? t('networkError')
@@ -64,11 +64,7 @@ export function QrSessionPage() {
         setRefreshWarning(true);
       }
     } finally {
-      if (
-        initial &&
-        seq === requestSeq.current &&
-        sessionIdRef.current === targetId
-      ) {
+      if (seq === requestSeq.current && sessionIdRef.current === targetId) {
         setLoading(false);
       }
     }
@@ -86,36 +82,126 @@ export function QrSessionPage() {
 
   useEffect(() => {
     if (!sessionId) return;
-    const timer = setInterval(() => void load(false), 5000);
-    return () => clearInterval(timer);
-  }, [load, sessionId]);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    let pending = false;
+    const interval = live ? 60000 : 5000;
+
+    const hidden = () =>
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+    function schedule() {
+      if (cancelled || inFlight || hidden()) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void poll();
+      }, interval);
+    }
+
+    async function poll() {
+      if (cancelled) return;
+      if (inFlight) {
+        pending = true;
+        return;
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (hidden()) return;
+      inFlight = true;
+      try {
+        await load(false);
+      } finally {
+        inFlight = false;
+      }
+      if (cancelled) return;
+      if (pending) {
+        pending = false;
+        void poll();
+        return;
+      }
+      schedule();
+    }
+
+    function onVisibilityChange() {
+      if (hidden()) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        return;
+      }
+      void poll();
+    }
+
+    schedule();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+  }, [live, load, sessionId]);
 
   useEffect(() => {
     if (!sessionId || typeof WebSocket === 'undefined') return;
     let disposed = false;
     let socket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const hidden = () =>
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+    function scheduleRefresh() {
+      if (disposed || refreshTimer || hidden()) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined;
+        if (!disposed) void load(false);
+      }, 120);
+    }
 
     function connect() {
       if (disposed) return;
       try {
         socket = new WebSocket(publicSessionSocketUrl(sessionId, lastEventIdRef.current));
       } catch {
+        setLive(false);
         reconnectTimer = setTimeout(connect, 2000);
         return;
       }
       socket.onopen = () => {
-        if (!disposed) setLive(true);
+        if (disposed) return;
+        setLive(true);
+        // Close the gap between the previous HTTP load and this socket's
+        // cursor; the server replays session events after the cursor too.
+        void load(false);
       };
       socket.onmessage = (event) => {
         if (disposed) return;
         try {
-          const msg = JSON.parse(String(event.data)) as { id?: number; event?: string };
-          if (typeof msg.id === 'number' && msg.id > lastEventIdRef.current) {
+          const msg = JSON.parse(String(event.data)) as {
+            id?: number;
+            event?: string;
+            type?: string;
+          };
+          if (typeof msg.id === 'number' && msg.id > 0) {
+            if (msg.id <= lastEventIdRef.current) return;
             lastEventIdRef.current = msg.id;
           }
+          if (msg.type === 'resync') {
+            scheduleRefresh();
+            return;
+          }
           if (msg.event && msg.event !== 'connected' && msg.event !== 'pong') {
-            void load(false);
+            scheduleRefresh();
           }
         } catch {
           // ignore malformed frames
@@ -134,8 +220,13 @@ export function QrSessionPage() {
     connect();
     return () => {
       disposed = true;
+      setLive(false);
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (refreshTimer) clearTimeout(refreshTimer);
       if (socket) {
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onerror = null;
         socket.onclose = null;
         socket.close();
       }

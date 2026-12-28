@@ -433,6 +433,8 @@ export function HomePage() {
             <img
               src={site.hero}
               alt={restaurant.name}
+              fetchPriority="high"
+              decoding="async"
               className="aspect-[4/4.4] w-full object-cover sm:aspect-[16/8.5] lg:aspect-[16/7.5]"
             />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
@@ -697,6 +699,8 @@ export function HomePage() {
                           <img
                             src={platform.logo}
                             alt={`${platform.name} logo`}
+                            loading="lazy"
+                            decoding="async"
                             className={`object-contain ${platform.logoClass}`}
                           />
                         </span>
@@ -788,6 +792,8 @@ export function HomePage() {
                     <img
                       src={image}
                       alt={`${restaurant.name} — ${slot.label}`}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
                     />
                   ) : (
@@ -921,6 +927,7 @@ export function HomePage() {
                       <img
                         src={site.logo}
                         alt=""
+                        decoding="async"
                         className="h-10 w-10 rounded-[0.85rem] object-cover sm:h-11 sm:w-11"
                       />
                     </span>

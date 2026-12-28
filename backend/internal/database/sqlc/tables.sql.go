@@ -195,6 +195,44 @@ func (q *Queries) GetZone(ctx context.Context, id uuid.UUID) (DiningZone, error)
 	return i, err
 }
 
+const listDiningTablesByIDs = `-- name: ListDiningTablesByIDs :many
+SELECT id, restaurant_id, zone_id, label, capacity, position_x, position_y, width, height, disabled, qr_token, created_at, updated_at FROM dining_tables WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListDiningTablesByIDs(ctx context.Context, tableIds []uuid.UUID) ([]DiningTable, error) {
+	rows, err := q.db.Query(ctx, listDiningTablesByIDs, tableIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DiningTable{}
+	for rows.Next() {
+		var i DiningTable
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.ZoneID,
+			&i.Label,
+			&i.Capacity,
+			&i.PositionX,
+			&i.PositionY,
+			&i.Width,
+			&i.Height,
+			&i.Disabled,
+			&i.QrToken,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTablesByRestaurant = `-- name: ListTablesByRestaurant :many
 SELECT id, restaurant_id, zone_id, label, capacity, position_x, position_y, width, height, disabled, qr_token, created_at, updated_at FROM dining_tables
 WHERE restaurant_id = $1

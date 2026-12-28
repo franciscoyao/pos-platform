@@ -920,6 +920,38 @@ func (q *Queries) ListClosureDates(ctx context.Context, restaurantID uuid.UUID) 
 	return items, nil
 }
 
+const listClosureDatesForRestaurants = `-- name: ListClosureDatesForRestaurants :many
+SELECT id, restaurant_id, closure_date, reason, created_at FROM restaurant_closures
+WHERE restaurant_id = ANY($1::uuid[])
+ORDER BY restaurant_id, closure_date
+`
+
+func (q *Queries) ListClosureDatesForRestaurants(ctx context.Context, restaurantIds []uuid.UUID) ([]RestaurantClosure, error) {
+	rows, err := q.db.Query(ctx, listClosureDatesForRestaurants, restaurantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantClosure{}
+	for rows.Next() {
+		var i RestaurantClosure
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.ClosureDate,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDateOverrides = `-- name: ListDateOverrides :many
 SELECT id, restaurant_id, override_date, closed, opens_at, closes_at, reason, sort_order, created_at, updated_at, service FROM restaurant_date_overrides
 WHERE restaurant_id = $1
@@ -928,6 +960,44 @@ ORDER BY override_date, sort_order, opens_at, service
 
 func (q *Queries) ListDateOverrides(ctx context.Context, restaurantID uuid.UUID) ([]RestaurantDateOverride, error) {
 	rows, err := q.db.Query(ctx, listDateOverrides, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantDateOverride{}
+	for rows.Next() {
+		var i RestaurantDateOverride
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.OverrideDate,
+			&i.Closed,
+			&i.OpensAt,
+			&i.ClosesAt,
+			&i.Reason,
+			&i.SortOrder,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Service,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDateOverridesForRestaurants = `-- name: ListDateOverridesForRestaurants :many
+SELECT id, restaurant_id, override_date, closed, opens_at, closes_at, reason, sort_order, created_at, updated_at, service FROM restaurant_date_overrides
+WHERE restaurant_id = ANY($1::uuid[])
+ORDER BY restaurant_id, override_date, sort_order, opens_at, service
+`
+
+func (q *Queries) ListDateOverridesForRestaurants(ctx context.Context, restaurantIds []uuid.UUID) ([]RestaurantDateOverride, error) {
+	rows, err := q.db.Query(ctx, listDateOverridesForRestaurants, restaurantIds)
 	if err != nil {
 		return nil, err
 	}
@@ -992,6 +1062,40 @@ func (q *Queries) ListOpeningHours(ctx context.Context, restaurantID uuid.UUID) 
 	return items, nil
 }
 
+const listOpeningHoursForRestaurants = `-- name: ListOpeningHoursForRestaurants :many
+SELECT id, restaurant_id, day_of_week, service, opens_at, closes_at, closed FROM restaurant_opening_hours
+WHERE restaurant_id = ANY($1::uuid[])
+ORDER BY restaurant_id, day_of_week, service
+`
+
+func (q *Queries) ListOpeningHoursForRestaurants(ctx context.Context, restaurantIds []uuid.UUID) ([]RestaurantOpeningHour, error) {
+	rows, err := q.db.Query(ctx, listOpeningHoursForRestaurants, restaurantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantOpeningHour{}
+	for rows.Next() {
+		var i RestaurantOpeningHour
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.DayOfWeek,
+			&i.Service,
+			&i.OpensAt,
+			&i.ClosesAt,
+			&i.Closed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpeningPeriods = `-- name: ListOpeningPeriods :many
 SELECT id, restaurant_id, day_of_week, opens_at, closes_at, sort_order, created_at, updated_at, service FROM restaurant_opening_periods
 WHERE restaurant_id = $1
@@ -1000,6 +1104,42 @@ ORDER BY service, day_of_week, opens_at, sort_order, id
 
 func (q *Queries) ListOpeningPeriods(ctx context.Context, restaurantID uuid.UUID) ([]RestaurantOpeningPeriod, error) {
 	rows, err := q.db.Query(ctx, listOpeningPeriods, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantOpeningPeriod{}
+	for rows.Next() {
+		var i RestaurantOpeningPeriod
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.DayOfWeek,
+			&i.OpensAt,
+			&i.ClosesAt,
+			&i.SortOrder,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Service,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpeningPeriodsForRestaurants = `-- name: ListOpeningPeriodsForRestaurants :many
+SELECT id, restaurant_id, day_of_week, opens_at, closes_at, sort_order, created_at, updated_at, service FROM restaurant_opening_periods
+WHERE restaurant_id = ANY($1::uuid[])
+ORDER BY restaurant_id, service, day_of_week, opens_at, sort_order, id
+`
+
+func (q *Queries) ListOpeningPeriodsForRestaurants(ctx context.Context, restaurantIds []uuid.UUID) ([]RestaurantOpeningPeriod, error) {
+	rows, err := q.db.Query(ctx, listOpeningPeriodsForRestaurants, restaurantIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1132,6 +1272,46 @@ func (q *Queries) ListRestaurantMediaKinds(ctx context.Context, restaurantID uui
 	return items, nil
 }
 
+const listRestaurantMediaKindsForRestaurants = `-- name: ListRestaurantMediaKindsForRestaurants :many
+SELECT restaurant_id, kind, width, height, updated_at FROM restaurant_media
+WHERE restaurant_id = ANY($1::uuid[])
+ORDER BY restaurant_id, kind
+`
+
+type ListRestaurantMediaKindsForRestaurantsRow struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Kind         string    `json:"kind"`
+	Width        int32     `json:"width"`
+	Height       int32     `json:"height"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (q *Queries) ListRestaurantMediaKindsForRestaurants(ctx context.Context, restaurantIds []uuid.UUID) ([]ListRestaurantMediaKindsForRestaurantsRow, error) {
+	rows, err := q.db.Query(ctx, listRestaurantMediaKindsForRestaurants, restaurantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRestaurantMediaKindsForRestaurantsRow{}
+	for rows.Next() {
+		var i ListRestaurantMediaKindsForRestaurantsRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.Kind,
+			&i.Width,
+			&i.Height,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRestaurantsByOrganization = `-- name: ListRestaurantsByOrganization :many
 SELECT id, organization_id, name, created_at, updated_at, address, phone, email, currency, timezone, takeaway_enabled, reservations_enabled, qr_ordering_enabled, archived_at, logo_url, pickup_lead_minutes, pickup_slot_minutes, pickup_max_orders_per_slot, pickup_max_ahead_days, customer_orders_require_approval, qr_orders_require_approval, reservation_duration_minutes, reservation_buffer_minutes, reservation_slot_minutes, reservation_max_ahead_days, reservation_min_party_size, reservation_max_party_size, reservations_require_approval, description_pt, description_en, about_pt, about_en, website_url, map_url, hours_pending, hours_note_pt, hours_note_en, website_published, estimated_prep_minutes FROM restaurants
 WHERE organization_id = $1
@@ -1206,6 +1386,43 @@ ORDER BY starts_at DESC, created_at DESC, id
 
 func (q *Queries) ListServicePauses(ctx context.Context, restaurantID uuid.UUID) ([]RestaurantServicePause, error) {
 	rows, err := q.db.Query(ctx, listServicePauses, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantServicePause{}
+	for rows.Next() {
+		var i RestaurantServicePause
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.Service,
+			&i.ReasonPt,
+			&i.ReasonEn,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.EndedAt,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServicePausesForRestaurants = `-- name: ListServicePausesForRestaurants :many
+SELECT id, restaurant_id, service, reason_pt, reason_en, starts_at, ends_at, ended_at, created_by, created_at FROM restaurant_service_pauses
+WHERE restaurant_id = ANY($1::uuid[])
+ORDER BY restaurant_id, starts_at DESC, created_at DESC, id
+`
+
+func (q *Queries) ListServicePausesForRestaurants(ctx context.Context, restaurantIds []uuid.UUID) ([]RestaurantServicePause, error) {
+	rows, err := q.db.Query(ctx, listServicePausesForRestaurants, restaurantIds)
 	if err != nil {
 		return nil, err
 	}

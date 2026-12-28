@@ -332,3 +332,33 @@ RETURNING *;
 -- name: DeleteServicePause :execrows
 DELETE FROM restaurant_service_pauses
 WHERE id = $1 AND restaurant_id = $2;
+
+-- name: ListRestaurantMediaKindsForRestaurants :many
+SELECT restaurant_id, kind, width, height, updated_at FROM restaurant_media
+WHERE restaurant_id = ANY(sqlc.arg(restaurant_ids)::uuid[])
+ORDER BY restaurant_id, kind;
+
+-- name: ListOpeningHoursForRestaurants :many
+SELECT * FROM restaurant_opening_hours
+WHERE restaurant_id = ANY(sqlc.arg(restaurant_ids)::uuid[])
+ORDER BY restaurant_id, day_of_week, service;
+
+-- name: ListClosureDatesForRestaurants :many
+SELECT * FROM restaurant_closures
+WHERE restaurant_id = ANY(sqlc.arg(restaurant_ids)::uuid[])
+ORDER BY restaurant_id, closure_date;
+
+-- name: ListOpeningPeriodsForRestaurants :many
+SELECT * FROM restaurant_opening_periods
+WHERE restaurant_id = ANY(sqlc.arg(restaurant_ids)::uuid[])
+ORDER BY restaurant_id, service, day_of_week, opens_at, sort_order, id;
+
+-- name: ListDateOverridesForRestaurants :many
+SELECT * FROM restaurant_date_overrides
+WHERE restaurant_id = ANY(sqlc.arg(restaurant_ids)::uuid[])
+ORDER BY restaurant_id, override_date, sort_order, opens_at, service;
+
+-- name: ListServicePausesForRestaurants :many
+SELECT * FROM restaurant_service_pauses
+WHERE restaurant_id = ANY(sqlc.arg(restaurant_ids)::uuid[])
+ORDER BY restaurant_id, starts_at DESC, created_at DESC, id;

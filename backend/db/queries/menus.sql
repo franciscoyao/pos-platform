@@ -256,6 +256,31 @@ JOIN modifier_groups g ON g.id = pg.group_id
 WHERE pg.product_id = $1 AND g.archived_at IS NULL
 ORDER BY pg.sort_order, g.sort_order, g.name_pt;
 
+-- name: ListModifierGroupsForMenu :many
+SELECT pg.product_id, g.id, g.restaurant_id, g.name_pt, g.name_en,
+       pg.required, pg.min_selections, pg.max_selections, pg.sort_order,
+       g.archived_at, g.created_at, g.updated_at
+FROM product_modifier_groups pg
+JOIN modifier_groups g ON g.id = pg.group_id
+JOIN products p ON p.id = pg.product_id
+WHERE p.menu_id = $1 AND p.archived_at IS NULL
+  AND g.archived_at IS NULL AND g.restaurant_id = $2
+ORDER BY pg.product_id, pg.sort_order, g.sort_order, g.name_pt;
+
+-- name: ListModifierOptionsForMenu :many
+SELECT o.id, o.group_id, o.name_pt, o.name_en, o.price_adjustment_cents,
+       o.sort_order, o.archived_at, o.created_at
+FROM modifier_options o
+JOIN modifier_groups g ON g.id = o.group_id
+WHERE o.archived_at IS NULL AND g.archived_at IS NULL AND g.restaurant_id = $2
+  AND o.group_id IN (
+    SELECT pg.group_id
+    FROM product_modifier_groups pg
+    JOIN products p ON p.id = pg.product_id
+    WHERE p.menu_id = $1 AND p.archived_at IS NULL
+  )
+ORDER BY o.group_id, o.sort_order, o.name_pt, o.id;
+
 -- name: ListProductModifierGroupIDs :many
 SELECT group_id FROM product_modifier_groups WHERE product_id = $1
 ORDER BY sort_order, group_id;
@@ -270,3 +295,28 @@ JOIN modifier_groups g ON g.id = o.group_id
 WHERE o.id = $1 AND o.archived_at IS NULL AND g.archived_at IS NULL;
 
 
+
+-- name: ListModifierGroupsForProducts :many
+SELECT pg.product_id, g.id, g.restaurant_id, g.name_pt, g.name_en,
+       pg.required, pg.min_selections, pg.max_selections, pg.sort_order,
+       g.archived_at, g.created_at, g.updated_at
+FROM product_modifier_groups pg
+JOIN modifier_groups g ON g.id = pg.group_id
+WHERE pg.product_id = ANY(sqlc.arg(product_ids)::uuid[]) AND g.archived_at IS NULL
+ORDER BY pg.product_id, pg.sort_order, g.sort_order, g.name_pt;
+
+-- name: GetModifierOptionsWithGroup :many
+SELECT o.id, o.group_id, o.name_pt, o.name_en, o.price_adjustment_cents,
+       o.sort_order, o.archived_at, o.created_at,
+       g.name_pt AS group_name_pt, g.name_en AS group_name_en,
+       g.restaurant_id, g.required, g.min_selections, g.max_selections
+FROM modifier_options o
+JOIN modifier_groups g ON g.id = o.group_id
+WHERE o.id = ANY(sqlc.arg(option_ids)::uuid[])
+  AND o.archived_at IS NULL AND g.archived_at IS NULL;
+
+-- name: GetProductsForUpdateBatch :many
+SELECT * FROM products
+WHERE id = ANY(sqlc.arg(product_ids)::uuid[])
+ORDER BY id
+FOR UPDATE;

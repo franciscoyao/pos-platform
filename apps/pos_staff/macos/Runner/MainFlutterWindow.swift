@@ -71,7 +71,7 @@ class MainFlutterWindow: NSWindow {
       }
       printViaCups(queue: queue, data: typed.data, result: result)
     case "listUsbDevices":
-      listCupsDevices(schemes: ["usb", "ippusb", "parallel"], kind: "USB", result: result)
+      listCupsDevices(schemes: ["usb", "ippusb", "epsonusb", "parallel"], kind: "USB", result: result)
     case "printUsb":
       guard let queue = args["device_name"] as? String, !queue.isEmpty else {
         result(FlutterError(code: "ARGUMENT", message: "device_name is required", details: nil))

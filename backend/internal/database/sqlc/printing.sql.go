@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -167,28 +168,128 @@ func (q *Queries) CreatePrintJob(ctx context.Context, arg CreatePrintJobParams) 
 	return i, err
 }
 
+const createPrintJobIdempotent = `-- name: CreatePrintJobIdempotent :one
+WITH inserted AS (
+    INSERT INTO print_jobs (
+        restaurant_id, printer_id, station, job_type, reference_id, reference_label,
+        content_text, payload, idempotency_key, created_by
+    ) VALUES (
+        $1, $2, $3, $4,
+        $5, $6, $7, $8,
+        $9, $10
+    )
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING id, restaurant_id, printer_id, station, job_type, reference_id, reference_label, content_text, payload, status, attempts, last_error, lease_expires_at, printed_at, idempotency_key, created_by, created_at, updated_at
+)
+SELECT id, restaurant_id, printer_id, station, job_type, reference_id, reference_label, content_text, payload, status, attempts, last_error, lease_expires_at, printed_at, idempotency_key, created_by, created_at, updated_at FROM inserted
+UNION ALL
+SELECT id, restaurant_id, printer_id, station, job_type, reference_id, reference_label, content_text, payload, status, attempts, last_error, lease_expires_at, printed_at, idempotency_key, created_by, created_at, updated_at FROM print_jobs
+WHERE idempotency_key = $9
+  AND NOT EXISTS (SELECT 1 FROM inserted)
+`
+
+type CreatePrintJobIdempotentParams struct {
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+	PrinterID      pgtype.UUID `json:"printer_id"`
+	Station        string      `json:"station"`
+	JobType        string      `json:"job_type"`
+	ReferenceID    pgtype.UUID `json:"reference_id"`
+	ReferenceLabel string      `json:"reference_label"`
+	ContentText    string      `json:"content_text"`
+	Payload        []byte      `json:"payload"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	CreatedBy      pgtype.UUID `json:"created_by"`
+}
+
+type CreatePrintJobIdempotentRow struct {
+	ID             uuid.UUID          `json:"id"`
+	RestaurantID   uuid.UUID          `json:"restaurant_id"`
+	PrinterID      pgtype.UUID        `json:"printer_id"`
+	Station        string             `json:"station"`
+	JobType        string             `json:"job_type"`
+	ReferenceID    pgtype.UUID        `json:"reference_id"`
+	ReferenceLabel string             `json:"reference_label"`
+	ContentText    string             `json:"content_text"`
+	Payload        []byte             `json:"payload"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	LastError      string             `json:"last_error"`
+	LeaseExpiresAt pgtype.Timestamptz `json:"lease_expires_at"`
+	PrintedAt      pgtype.Timestamptz `json:"printed_at"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	CreatedBy      pgtype.UUID        `json:"created_by"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
+}
+
+func (q *Queries) CreatePrintJobIdempotent(ctx context.Context, arg CreatePrintJobIdempotentParams) (CreatePrintJobIdempotentRow, error) {
+	row := q.db.QueryRow(ctx, createPrintJobIdempotent,
+		arg.RestaurantID,
+		arg.PrinterID,
+		arg.Station,
+		arg.JobType,
+		arg.ReferenceID,
+		arg.ReferenceLabel,
+		arg.ContentText,
+		arg.Payload,
+		arg.IdempotencyKey,
+		arg.CreatedBy,
+	)
+	var i CreatePrintJobIdempotentRow
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.PrinterID,
+		&i.Station,
+		&i.JobType,
+		&i.ReferenceID,
+		&i.ReferenceLabel,
+		&i.ContentText,
+		&i.Payload,
+		&i.Status,
+		&i.Attempts,
+		&i.LastError,
+		&i.LeaseExpiresAt,
+		&i.PrintedAt,
+		&i.IdempotencyKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createPrinter = `-- name: CreatePrinter :one
-INSERT INTO printers (restaurant_id, name, ip_address, port, station, paper_width_mm, enabled)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at
+INSERT INTO printers (
+    restaurant_id, name, connection_type, ip_address, port,
+    device_address, device_name, station, paper_width_mm, enabled
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at, connection_type, device_address, device_name
 `
 
 type CreatePrinterParams struct {
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	Name         string    `json:"name"`
-	IpAddress    string    `json:"ip_address"`
-	Port         int32     `json:"port"`
-	Station      string    `json:"station"`
-	PaperWidthMm int32     `json:"paper_width_mm"`
-	Enabled      bool      `json:"enabled"`
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	Name           string    `json:"name"`
+	ConnectionType string    `json:"connection_type"`
+	IpAddress      string    `json:"ip_address"`
+	Port           int32     `json:"port"`
+	DeviceAddress  string    `json:"device_address"`
+	DeviceName     string    `json:"device_name"`
+	Station        string    `json:"station"`
+	PaperWidthMm   int32     `json:"paper_width_mm"`
+	Enabled        bool      `json:"enabled"`
 }
 
 func (q *Queries) CreatePrinter(ctx context.Context, arg CreatePrinterParams) (Printer, error) {
 	row := q.db.QueryRow(ctx, createPrinter,
 		arg.RestaurantID,
 		arg.Name,
+		arg.ConnectionType,
 		arg.IpAddress,
 		arg.Port,
+		arg.DeviceAddress,
+		arg.DeviceName,
 		arg.Station,
 		arg.PaperWidthMm,
 		arg.Enabled,
@@ -205,6 +306,9 @@ func (q *Queries) CreatePrinter(ctx context.Context, arg CreatePrinterParams) (P
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionType,
+		&i.DeviceAddress,
+		&i.DeviceName,
 	)
 	return i, err
 }
@@ -293,7 +397,7 @@ func (q *Queries) GetPrintJobByIdempotencyKey(ctx context.Context, idempotencyKe
 }
 
 const getPrinter = `-- name: GetPrinter :one
-SELECT id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at FROM printers WHERE id = $1
+SELECT id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at, connection_type, device_address, device_name FROM printers WHERE id = $1
 `
 
 func (q *Queries) GetPrinter(ctx context.Context, id uuid.UUID) (Printer, error) {
@@ -310,6 +414,9 @@ func (q *Queries) GetPrinter(ctx context.Context, id uuid.UUID) (Printer, error)
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionType,
+		&i.DeviceAddress,
+		&i.DeviceName,
 	)
 	return i, err
 }
@@ -342,7 +449,7 @@ func (q *Queries) GetStationSetting(ctx context.Context, arg GetStationSettingPa
 }
 
 const listEnabledPrintersForStation = `-- name: ListEnabledPrintersForStation :many
-SELECT id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at FROM printers
+SELECT id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at, connection_type, device_address, device_name FROM printers
 WHERE restaurant_id = $1 AND station = $2 AND enabled = TRUE
 ORDER BY created_at, id
 `
@@ -372,6 +479,54 @@ func (q *Queries) ListEnabledPrintersForStation(ctx context.Context, arg ListEna
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ConnectionType,
+			&i.DeviceAddress,
+			&i.DeviceName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnabledPrintersForStations = `-- name: ListEnabledPrintersForStations :many
+SELECT id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at, connection_type, device_address, device_name FROM printers
+WHERE restaurant_id = $1 AND station = ANY($2::text[]) AND enabled = TRUE
+ORDER BY station, created_at, id
+`
+
+type ListEnabledPrintersForStationsParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Stations     []string  `json:"stations"`
+}
+
+func (q *Queries) ListEnabledPrintersForStations(ctx context.Context, arg ListEnabledPrintersForStationsParams) ([]Printer, error) {
+	rows, err := q.db.Query(ctx, listEnabledPrintersForStations, arg.RestaurantID, arg.Stations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Printer{}
+	for rows.Next() {
+		var i Printer
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.Name,
+			&i.IpAddress,
+			&i.Port,
+			&i.Station,
+			&i.PaperWidthMm,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ConnectionType,
+			&i.DeviceAddress,
+			&i.DeviceName,
 		); err != nil {
 			return nil, err
 		}
@@ -430,7 +585,7 @@ func (q *Queries) ListPrintJobsByRestaurant(ctx context.Context, restaurantID uu
 }
 
 const listPrintersByRestaurant = `-- name: ListPrintersByRestaurant :many
-SELECT id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at FROM printers
+SELECT id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at, connection_type, device_address, device_name FROM printers
 WHERE restaurant_id = $1
 ORDER BY station, name, id
 `
@@ -455,6 +610,9 @@ func (q *Queries) ListPrintersByRestaurant(ctx context.Context, restaurantID uui
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ConnectionType,
+			&i.DeviceAddress,
+			&i.DeviceName,
 		); err != nil {
 			return nil, err
 		}
@@ -582,7 +740,7 @@ const setPrinterEnabled = `-- name: SetPrinterEnabled :one
 UPDATE printers
 SET enabled = $2, updated_at = now()
 WHERE id = $1
-RETURNING id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at
+RETURNING id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at, connection_type, device_address, device_name
 `
 
 type SetPrinterEnabledParams struct {
@@ -604,33 +762,51 @@ func (q *Queries) SetPrinterEnabled(ctx context.Context, arg SetPrinterEnabledPa
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionType,
+		&i.DeviceAddress,
+		&i.DeviceName,
 	)
 	return i, err
 }
 
 const updatePrinter = `-- name: UpdatePrinter :one
 UPDATE printers
-SET name = $2, ip_address = $3, port = $4, station = $5, paper_width_mm = $6, enabled = $7, updated_at = now()
+SET name = $2,
+    connection_type = $3,
+    ip_address = $4,
+    port = $5,
+    device_address = $6,
+    device_name = $7,
+    station = $8,
+    paper_width_mm = $9,
+    enabled = $10,
+    updated_at = now()
 WHERE id = $1
-RETURNING id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at
+RETURNING id, restaurant_id, name, ip_address, port, station, paper_width_mm, enabled, created_at, updated_at, connection_type, device_address, device_name
 `
 
 type UpdatePrinterParams struct {
-	ID           uuid.UUID `json:"id"`
-	Name         string    `json:"name"`
-	IpAddress    string    `json:"ip_address"`
-	Port         int32     `json:"port"`
-	Station      string    `json:"station"`
-	PaperWidthMm int32     `json:"paper_width_mm"`
-	Enabled      bool      `json:"enabled"`
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	ConnectionType string    `json:"connection_type"`
+	IpAddress      string    `json:"ip_address"`
+	Port           int32     `json:"port"`
+	DeviceAddress  string    `json:"device_address"`
+	DeviceName     string    `json:"device_name"`
+	Station        string    `json:"station"`
+	PaperWidthMm   int32     `json:"paper_width_mm"`
+	Enabled        bool      `json:"enabled"`
 }
 
 func (q *Queries) UpdatePrinter(ctx context.Context, arg UpdatePrinterParams) (Printer, error) {
 	row := q.db.QueryRow(ctx, updatePrinter,
 		arg.ID,
 		arg.Name,
+		arg.ConnectionType,
 		arg.IpAddress,
 		arg.Port,
+		arg.DeviceAddress,
+		arg.DeviceName,
 		arg.Station,
 		arg.PaperWidthMm,
 		arg.Enabled,
@@ -647,6 +823,9 @@ func (q *Queries) UpdatePrinter(ctx context.Context, arg UpdatePrinterParams) (P
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionType,
+		&i.DeviceAddress,
+		&i.DeviceName,
 	)
 	return i, err
 }

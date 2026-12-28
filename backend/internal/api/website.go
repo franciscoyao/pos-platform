@@ -279,57 +279,61 @@ func selectServiceRows[T any](rows []T, service string, rowService func(T) strin
 	return fallback
 }
 
-func loadOpeningSchedule(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, service string) openingSchedule {
+func buildOpeningSchedule(restID uuid.UUID, service string, periods []sqlc.RestaurantOpeningPeriod, hours []sqlc.RestaurantOpeningHour, overrides []sqlc.RestaurantDateOverride, closures []sqlc.RestaurantClosure) openingSchedule {
 	sc := openingSchedule{
 		service:        service,
 		overrides:      map[string][]sqlc.RestaurantDateOverride{},
 		legacyClosures: map[string]bool{},
 	}
-	periods, err := q.ListOpeningPeriods(ctx, restID)
-	if err == nil && len(periods) > 0 {
+	if len(periods) > 0 {
 		sc.periods = periods
 	} else if service == "all" || service == "dine_in" {
-		if hours, err := q.ListOpeningHours(ctx, restID); err == nil {
-			for _, h := range hours {
-				if h.Closed {
-					continue
-				}
-				order := int32(0)
-				if h.Service == "dinner" {
-					order = 1
-				}
-				sc.periods = append(sc.periods, sqlc.RestaurantOpeningPeriod{
-					RestaurantID: restID, DayOfWeek: h.DayOfWeek, OpensAt: h.OpensAt, ClosesAt: h.ClosesAt, SortOrder: order, Service: "all",
-				})
-			}
-			sort.SliceStable(sc.periods, func(i, j int) bool {
-				if sc.periods[i].DayOfWeek != sc.periods[j].DayOfWeek {
-					return sc.periods[i].DayOfWeek < sc.periods[j].DayOfWeek
-				}
-				if sc.periods[i].OpensAt.Microseconds != sc.periods[j].OpensAt.Microseconds {
-					return sc.periods[i].OpensAt.Microseconds < sc.periods[j].OpensAt.Microseconds
-				}
-				return sc.periods[i].SortOrder < sc.periods[j].SortOrder
-			})
-		}
-	}
-	if overrides, err := q.ListDateOverrides(ctx, restID); err == nil {
-		for _, o := range overrides {
-			if !o.OverrideDate.Valid {
+		for _, h := range hours {
+			if h.Closed {
 				continue
 			}
-			key := o.OverrideDate.Time.Format("2006-01-02")
-			sc.overrides[key] = append(sc.overrides[key], o)
-		}
-	}
-	if closures, err := q.ListClosureDates(ctx, restID); err == nil {
-		for _, c := range closures {
-			if c.ClosureDate.Valid {
-				sc.legacyClosures[c.ClosureDate.Time.Format("2006-01-02")] = true
+			order := int32(0)
+			if h.Service == "dinner" {
+				order = 1
 			}
+			sc.periods = append(sc.periods, sqlc.RestaurantOpeningPeriod{
+				RestaurantID: restID, DayOfWeek: h.DayOfWeek, OpensAt: h.OpensAt, ClosesAt: h.ClosesAt, SortOrder: order, Service: "all",
+			})
+		}
+		sort.SliceStable(sc.periods, func(i, j int) bool {
+			if sc.periods[i].DayOfWeek != sc.periods[j].DayOfWeek {
+				return sc.periods[i].DayOfWeek < sc.periods[j].DayOfWeek
+			}
+			if sc.periods[i].OpensAt.Microseconds != sc.periods[j].OpensAt.Microseconds {
+				return sc.periods[i].OpensAt.Microseconds < sc.periods[j].OpensAt.Microseconds
+			}
+			return sc.periods[i].SortOrder < sc.periods[j].SortOrder
+		})
+	}
+	for _, o := range overrides {
+		if !o.OverrideDate.Valid {
+			continue
+		}
+		key := o.OverrideDate.Time.Format("2006-01-02")
+		sc.overrides[key] = append(sc.overrides[key], o)
+	}
+	for _, c := range closures {
+		if c.ClosureDate.Valid {
+			sc.legacyClosures[c.ClosureDate.Time.Format("2006-01-02")] = true
 		}
 	}
 	return sc
+}
+
+func loadOpeningSchedule(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, service string) openingSchedule {
+	periods, _ := q.ListOpeningPeriods(ctx, restID)
+	var hours []sqlc.RestaurantOpeningHour
+	if len(periods) == 0 && (service == "all" || service == "dine_in") {
+		hours, _ = q.ListOpeningHours(ctx, restID)
+	}
+	overrides, _ := q.ListDateOverrides(ctx, restID)
+	closures, _ := q.ListClosureDates(ctx, restID)
+	return buildOpeningSchedule(restID, service, periods, hours, overrides, closures)
 }
 
 func scheduleInterval(loc *time.Location, day time.Time, opens, closes pgtype.Time) (timeInterval, bool) {
@@ -654,7 +658,7 @@ func (s *server) registerWebsiteContent(h huma.API) {
 		}
 		menus := make([]publicMenuDTO, 0, 2)
 		for _, menuType := range []string{"dine_in", "takeaway"} {
-			menu, err := s.publicMenu(ctx, s.q, id, menuType)
+			menu, err := s.publicMenu(ctx, s.q, rest, menuType)
 			if err != nil {
 				return nil, errInternal(err)
 			}

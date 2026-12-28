@@ -113,14 +113,15 @@ func (q *Queries) CountOrdersBySession(ctx context.Context, sessionID pgtype.UUI
 
 const countOrdersBySessionWithMerged = `-- name: CountOrdersBySessionWithMerged :one
 SELECT count(*)::bigint FROM orders o
-WHERE o.session_id = $1
-   OR o.session_id IN (
-       SELECT s.id FROM table_sessions s
-       WHERE s.merged_into_session_id = $1 AND s.status = 'merged'
-   )
+WHERE o.session_id = ANY (
+    ARRAY[$1::uuid] || ARRAY(
+        SELECT s.id FROM table_sessions s
+        WHERE s.merged_into_session_id = $1 AND s.status = 'merged'
+    )
+)
 `
 
-func (q *Queries) CountOrdersBySessionWithMerged(ctx context.Context, sessionID pgtype.UUID) (int64, error) {
+func (q *Queries) CountOrdersBySessionWithMerged(ctx context.Context, sessionID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countOrdersBySessionWithMerged, sessionID)
 	var column_1 int64
 	err := row.Scan(&column_1)
@@ -852,6 +853,111 @@ func (q *Queries) InsertOrderEvent(ctx context.Context, arg InsertOrderEventPara
 	return i, err
 }
 
+const insertOrderItemModifiersBatch = `-- name: InsertOrderItemModifiersBatch :many
+INSERT INTO order_item_modifiers (
+    id, order_item_id, modifier_option_id, group_name_pt, group_name_en,
+    option_name_pt, option_name_en, price_adjustment_cents
+)
+SELECT
+    x.id, x.order_item_id, x.modifier_option_id, x.group_name_pt, x.group_name_en,
+    x.option_name_pt, x.option_name_en, x.price_adjustment_cents
+FROM jsonb_to_recordset($1::jsonb) AS x(
+    id uuid, order_item_id uuid, modifier_option_id uuid, group_name_pt text, group_name_en text,
+    option_name_pt text, option_name_en text, price_adjustment_cents bigint
+)
+RETURNING id, order_item_id, modifier_option_id, group_name_pt, group_name_en, option_name_pt, option_name_en, price_adjustment_cents
+`
+
+func (q *Queries) InsertOrderItemModifiersBatch(ctx context.Context, payload []byte) ([]OrderItemModifier, error) {
+	rows, err := q.db.Query(ctx, insertOrderItemModifiersBatch, payload)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderItemModifier{}
+	for rows.Next() {
+		var i OrderItemModifier
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderItemID,
+			&i.ModifierOptionID,
+			&i.GroupNamePt,
+			&i.GroupNameEn,
+			&i.OptionNamePt,
+			&i.OptionNameEn,
+			&i.PriceAdjustmentCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertOrderItemsBatch = `-- name: InsertOrderItemsBatch :many
+INSERT INTO order_items (
+    id, order_id, product_id, product_name_pt, product_name_en, unit_price_cents,
+    vat_rate_bps, quantity, course, station, allergens, dietary, notes, line_total_cents,
+    prep_minutes
+)
+SELECT
+    x.id, x.order_id, x.product_id, x.product_name_pt, x.product_name_en, x.unit_price_cents,
+    x.vat_rate_bps, x.quantity, x.course, x.station, x.allergens, x.dietary, x.notes,
+    x.line_total_cents, x.prep_minutes
+FROM jsonb_to_recordset($1::jsonb) AS x(
+    id uuid, order_id uuid, product_id uuid, product_name_pt text, product_name_en text,
+    unit_price_cents bigint, vat_rate_bps integer, quantity integer, course text, station text,
+    allergens text[], dietary text[], notes text, line_total_cents bigint, prep_minutes integer
+)
+RETURNING id, order_id, product_id, product_name_pt, product_name_en, unit_price_cents, vat_rate_bps, quantity, course, station, allergens, dietary, notes, status, line_total_cents, created_at, updated_at, held, held_at, started_at, ready_at, prep_minutes
+`
+
+func (q *Queries) InsertOrderItemsBatch(ctx context.Context, payload []byte) ([]OrderItem, error) {
+	rows, err := q.db.Query(ctx, insertOrderItemsBatch, payload)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderItem{}
+	for rows.Next() {
+		var i OrderItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.ProductID,
+			&i.ProductNamePt,
+			&i.ProductNameEn,
+			&i.UnitPriceCents,
+			&i.VatRateBps,
+			&i.Quantity,
+			&i.Course,
+			&i.Station,
+			&i.Allergens,
+			&i.Dietary,
+			&i.Notes,
+			&i.Status,
+			&i.LineTotalCents,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Held,
+			&i.HeldAt,
+			&i.StartedAt,
+			&i.ReadyAt,
+			&i.PrepMinutes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActiveSessionsByRestaurant = `-- name: ListActiveSessionsByRestaurant :many
 SELECT s.id, s.restaurant_id, s.table_id, s.status, s.guest_count, s.opened_by, s.opened_at, s.closed_at, s.merged_into_session_id, s.updated_at, t.label AS table_label, t.zone_id, z.name AS zone_name
 FROM table_sessions s
@@ -1193,6 +1299,44 @@ func (q *Queries) ListMergedSessionsByTarget(ctx context.Context, targetSessionI
 	return items, nil
 }
 
+const listOpenBillsByOrders = `-- name: ListOpenBillsByOrders :many
+SELECT order_id, id AS bill_id, total_cents, paid_cents
+FROM bills
+WHERE order_id = ANY($1::uuid[]) AND status = 'open'
+`
+
+type ListOpenBillsByOrdersRow struct {
+	OrderID    pgtype.UUID `json:"order_id"`
+	BillID     uuid.UUID   `json:"bill_id"`
+	TotalCents int64       `json:"total_cents"`
+	PaidCents  int64       `json:"paid_cents"`
+}
+
+func (q *Queries) ListOpenBillsByOrders(ctx context.Context, orderIds []uuid.UUID) ([]ListOpenBillsByOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listOpenBillsByOrders, orderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenBillsByOrdersRow{}
+	for rows.Next() {
+		var i ListOpenBillsByOrdersRow
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.BillID,
+			&i.TotalCents,
+			&i.PaidCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrderItemModifiersByOrder = `-- name: ListOrderItemModifiersByOrder :many
 SELECT om.id, om.order_item_id, om.modifier_option_id, om.group_name_pt, om.group_name_en, om.option_name_pt, om.option_name_en, om.price_adjustment_cents
 FROM order_item_modifiers om
@@ -1219,6 +1363,56 @@ func (q *Queries) ListOrderItemModifiersByOrder(ctx context.Context, orderID uui
 			&i.OptionNamePt,
 			&i.OptionNameEn,
 			&i.PriceAdjustmentCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderItemModifiersByOrders = `-- name: ListOrderItemModifiersByOrders :many
+SELECT om.id, om.order_item_id, om.modifier_option_id, om.group_name_pt, om.group_name_en, om.option_name_pt, om.option_name_en, om.price_adjustment_cents, oi.order_id
+FROM order_item_modifiers om
+JOIN order_items oi ON oi.id = om.order_item_id
+WHERE oi.order_id = ANY($1::uuid[])
+ORDER BY oi.order_id, om.id
+`
+
+type ListOrderItemModifiersByOrdersRow struct {
+	ID                   uuid.UUID   `json:"id"`
+	OrderItemID          uuid.UUID   `json:"order_item_id"`
+	ModifierOptionID     pgtype.UUID `json:"modifier_option_id"`
+	GroupNamePt          string      `json:"group_name_pt"`
+	GroupNameEn          string      `json:"group_name_en"`
+	OptionNamePt         string      `json:"option_name_pt"`
+	OptionNameEn         string      `json:"option_name_en"`
+	PriceAdjustmentCents int64       `json:"price_adjustment_cents"`
+	OrderID              uuid.UUID   `json:"order_id"`
+}
+
+func (q *Queries) ListOrderItemModifiersByOrders(ctx context.Context, orderIds []uuid.UUID) ([]ListOrderItemModifiersByOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listOrderItemModifiersByOrders, orderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderItemModifiersByOrdersRow{}
+	for rows.Next() {
+		var i ListOrderItemModifiersByOrdersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderItemID,
+			&i.ModifierOptionID,
+			&i.GroupNamePt,
+			&i.GroupNameEn,
+			&i.OptionNamePt,
+			&i.OptionNameEn,
+			&i.PriceAdjustmentCents,
+			&i.OrderID,
 		); err != nil {
 			return nil, err
 		}
@@ -1318,6 +1512,55 @@ SELECT id, order_id, product_id, product_name_pt, product_name_en, unit_price_ce
 
 func (q *Queries) ListOrderItemsByOrder(ctx context.Context, orderID uuid.UUID) ([]OrderItem, error) {
 	rows, err := q.db.Query(ctx, listOrderItemsByOrder, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderItem{}
+	for rows.Next() {
+		var i OrderItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.ProductID,
+			&i.ProductNamePt,
+			&i.ProductNameEn,
+			&i.UnitPriceCents,
+			&i.VatRateBps,
+			&i.Quantity,
+			&i.Course,
+			&i.Station,
+			&i.Allergens,
+			&i.Dietary,
+			&i.Notes,
+			&i.Status,
+			&i.LineTotalCents,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Held,
+			&i.HeldAt,
+			&i.StartedAt,
+			&i.ReadyAt,
+			&i.PrepMinutes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderItemsByOrders = `-- name: ListOrderItemsByOrders :many
+SELECT id, order_id, product_id, product_name_pt, product_name_en, unit_price_cents, vat_rate_bps, quantity, course, station, allergens, dietary, notes, status, line_total_cents, created_at, updated_at, held, held_at, started_at, ready_at, prep_minutes FROM order_items
+WHERE order_id = ANY($1::uuid[])
+ORDER BY order_id, created_at, id
+`
+
+func (q *Queries) ListOrderItemsByOrders(ctx context.Context, orderIds []uuid.UUID) ([]OrderItem, error) {
+	rows, err := q.db.Query(ctx, listOrderItemsByOrders, orderIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1544,15 +1787,16 @@ func (q *Queries) ListOrdersBySession(ctx context.Context, sessionID pgtype.UUID
 
 const listOrdersBySessionWithMerged = `-- name: ListOrdersBySessionWithMerged :many
 SELECT o.id, o.restaurant_id, o.session_id, o.table_id, o.type, o.round_number, o.submission_id, o.created_by, o.pickup_number, o.notes, o.created_at, o.updated_at, o.channel, o.customer_name, o.customer_phone, o.pickup_at, o.public_ref, o.status, o.rejection_reason, o.accepted_at, o.collected_at, o.customer_email, o.customer_nif FROM orders o
-WHERE o.session_id = $1
-   OR o.session_id IN (
-       SELECT s.id FROM table_sessions s
-       WHERE s.merged_into_session_id = $1 AND s.status = 'merged'
-   )
+WHERE o.session_id = ANY (
+    ARRAY[$1::uuid] || ARRAY(
+        SELECT s.id FROM table_sessions s
+        WHERE s.merged_into_session_id = $1 AND s.status = 'merged'
+    )
+)
 ORDER BY o.created_at, o.id
 `
 
-func (q *Queries) ListOrdersBySessionWithMerged(ctx context.Context, sessionID pgtype.UUID) ([]Order, error) {
+func (q *Queries) ListOrdersBySessionWithMerged(ctx context.Context, sessionID uuid.UUID) ([]Order, error) {
 	rows, err := q.db.Query(ctx, listOrdersBySessionWithMerged, sessionID)
 	if err != nil {
 		return nil, err
@@ -1585,6 +1829,47 @@ func (q *Queries) ListOrdersBySessionWithMerged(ctx context.Context, sessionID p
 			&i.CollectedAt,
 			&i.CustomerEmail,
 			&i.CustomerNif,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionEventsAfter = `-- name: ListSessionEventsAfter :many
+SELECT id, restaurant_id, type, order_id, session_id, payload, created_at FROM order_events
+WHERE session_id = $1::uuid
+  AND id > $2
+ORDER BY id
+LIMIT 500
+`
+
+type ListSessionEventsAfterParams struct {
+	SessionID uuid.UUID `json:"session_id"`
+	After     int64     `json:"after"`
+}
+
+func (q *Queries) ListSessionEventsAfter(ctx context.Context, arg ListSessionEventsAfterParams) ([]OrderEvent, error) {
+	rows, err := q.db.Query(ctx, listSessionEventsAfter, arg.SessionID, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrderEvent{}
+	for rows.Next() {
+		var i OrderEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.Type,
+			&i.OrderID,
+			&i.SessionID,
+			&i.Payload,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

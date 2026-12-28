@@ -68,103 +68,36 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
   Future<void> _edit(Map<String, dynamic>? existing) async {
     final rest = widget.session.selectedRestaurantId;
     if (rest == null) return;
-    final name = TextEditingController(text: jsonString(existing ?? {}, 'name'));
-    final ip = TextEditingController(text: jsonString(existing ?? {}, 'ip_address'));
-    final port = TextEditingController(text: '${jsonInt(existing ?? {}, 'port', 9100)}');
-    var station = jsonString(existing ?? {}, 'station', 'kitchen');
-    var paper = jsonInt(existing ?? {}, 'paper_width_mm', 80);
-    if (paper != 58 && paper != 80) paper = 80;
-    var enabled = existing == null ? true : jsonBool(existing, 'enabled');
-    String? error;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Nova impressora' : 'Editar impressora'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (error != null) PosErrorMessage(message: error!),
-                  labeledField(label: 'Nome', controller: name),
-                  labeledField(label: 'Endereço IP ou host', controller: ip, hint: '192.168.1.50'),
-                  labeledField(label: 'Porta', controller: port),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: station,
-                          decoration: const InputDecoration(labelText: 'Estação'),
-                          items: const [
-                            DropdownMenuItem(value: 'kitchen', child: Text('Cozinha')),
-                            DropdownMenuItem(value: 'bar', child: Text('Bar')),
-                            DropdownMenuItem(value: 'cashier', child: Text('Caixa')),
-                          ],
-                          onChanged: (v) => setLocal(() => station = v ?? 'kitchen'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          initialValue: paper,
-                          decoration: const InputDecoration(labelText: 'Largura do papel'),
-                          items: const [
-                            DropdownMenuItem(value: 80, child: Text('80 mm')),
-                            DropdownMenuItem(value: 58, child: Text('58 mm')),
-                          ],
-                          onChanged: (v) => setLocal(() => paper = v ?? 80),
-                        ),
-                      ),
-                    ],
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Ativa'),
-                    value: enabled,
-                    onChanged: (v) => setLocal(() => enabled = v ?? true),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text('Compatibilidade: Epson TM-m30II (ESC/POS, porta 9100). A impressão é feita localmente na rede do restaurante.',
-                      style: TextStyle(fontSize: 12, color: PosColors.textMuted)),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-            FilledButton(
-              onPressed: () async {
-                final body = {
-                  'name': name.text.trim(),
-                  'ip_address': ip.text.trim(),
-                  'port': int.tryParse(port.text.trim()) ?? 9100,
-                  'station': station,
-                  'paper_width_mm': paper,
-                  'enabled': enabled,
-                };
-                try {
-                  if (existing == null) {
-                    await widget.session.api.postJson('/api/v1/restaurants/$rest/printers', body: body);
-                  } else {
-                    await widget.session.api.putJson('/api/v1/printers/${existing['id']}', body: body);
-                  }
-                  if (ctx.mounted) Navigator.pop(ctx, true);
-                } on PosApiException catch (e) {
-                  setLocal(() => error = e.message);
-                }
-              },
-              child: const Text('Guardar'),
-            ),
-          ],
-        ),
-      ),
+    final restName = jsonString(
+      widget.session.selectedRestaurant ?? const <String, dynamic>{},
+      'name',
     );
-    if (saved == true && mounted) {
+    final saved = await showStationPrinterDialog(
+      context,
+      api: widget.session.api,
+      restaurantId: rest,
+      restaurantName: restName,
+      existing: existing,
+    );
+    if (saved && mounted) {
       showSnack(context, 'Impressora guardada.');
       await _load();
+    }
+  }
+
+  IconData _connectionIcon(Map<String, dynamic> printer) {
+    final kind = parseDevicePrinterKind(
+      jsonString(printer, 'connection_type', 'lan'),
+    );
+    switch (kind) {
+      case DevicePrinterKind.lan:
+        return Icons.lan_rounded;
+      case DevicePrinterKind.wifi:
+        return Icons.wifi_rounded;
+      case DevicePrinterKind.bluetooth:
+        return Icons.bluetooth_rounded;
+      case DevicePrinterKind.usb:
+        return Icons.usb_rounded;
     }
   }
 
@@ -397,7 +330,7 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
         children: [
           PosPageHeader(
             title: 'Impressoras',
-            subtitle: 'Epson TM-m30II compatível (ESC/POS). Impressão local na rede do restaurante.',
+            subtitle: 'Configure impressoras térmicas ESC/POS via LAN, Wi-Fi, Bluetooth ou USB.',
             trailing: Wrap(
               spacing: 8,
               children: [
@@ -451,14 +384,14 @@ class _PrintersPageState extends State<PrintersPage> with AutoRefreshMixin<Print
               child: PosCard(
                 child: Row(
                   children: [
-                    Icon(Icons.print_rounded, color: jsonBool(p, 'enabled') ? PosColors.blue : PosColors.textMuted),
+                    Icon(_connectionIcon(p), color: jsonBool(p, 'enabled') ? PosColors.blue : PosColors.textMuted),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(jsonString(p, 'name'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                          Text('${jsonString(p, 'ip_address')}:${jsonInt(p, 'port')} · ${jsonString(p, 'station')} · ${jsonInt(p, 'paper_width_mm')} mm',
+                          Text('${stationPrinterTargetLabel(p)} · ${_stationLabel(jsonString(p, 'station'))} · ${jsonInt(p, 'paper_width_mm')} mm',
                               style: const TextStyle(color: PosColors.textSecondary, fontSize: 12.5)),
                         ],
                       ),

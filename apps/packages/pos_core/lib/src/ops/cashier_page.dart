@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:pos_core/pos_core.dart';
 
+import 'cashier_realtime.dart';
 import 'ops_session.dart';
 import 'ops_helpers.dart';
 import 'print_jobs_panel.dart';
@@ -18,6 +19,7 @@ class CashierPage extends StatefulWidget {
     this.selectedBillId,
     this.onDataChanged,
     this.printerService,
+    this.socketFactory,
   });
   final OpsSession session;
   final ApiConnectionMonitor monitor;
@@ -26,6 +28,7 @@ class CashierPage extends StatefulWidget {
   final String? selectedBillId;
   final VoidCallback? onDataChanged;
   final DevicePrinterService? printerService;
+  final CashierSocketFactory? socketFactory;
 
   @override
   State<CashierPage> createState() => _CashierPageState();
@@ -70,7 +73,7 @@ class _CashierPageState extends State<CashierPage> {
   bool _showPrint = false;
   bool _printingReceipt = false;
   DevicePrinterService? _printerServiceInstance;
-  Timer? _pollTimer;
+  CashierRealtime? _realtime;
   int _billsSeq = 0;
   int _detailSeq = 0;
   int _customerOrdersSeq = 0;
@@ -83,12 +86,20 @@ class _CashierPageState extends State<CashierPage> {
       widget.printerService ??
       (_printerServiceInstance ??= DevicePrinterService());
 
+  String? get _selectedDetailSessionId {
+    final d = _detail;
+    if (d == null) return null;
+    final id = jsonString(d, 'session_id');
+    return id.isEmpty ? null : id;
+  }
+
   @override
   void initState() {
     super.initState();
     _tab = widget.selectedTab ?? 0;
     widget.session.addListener(_onSession);
     _amount.addListener(_onAmountChanged);
+    _initRealtime();
     _loadBills();
     _loadShift();
     _loadCustomerOrders();
@@ -96,25 +107,85 @@ class _CashierPageState extends State<CashierPage> {
     if (widget.selectedBillId != null && widget.selectedBillId!.isNotEmpty) {
       _loadDetail(widget.selectedBillId!);
     }
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      _pollRefresh();
-    });
+    _startRealtime();
   }
 
-  void _pollRefresh() {
-    if (!mounted || _paying) return;
-    if (widget.monitor.status != ApiConnectionStatus.online) return;
+  void _initRealtime() {
+    _realtime = CashierRealtime(
+      config: _api.config,
+      socketFactory:
+          widget.socketFactory ??
+          (uri) => PosSocket(
+            uri: uri,
+            reconnectDelay: const Duration(seconds: 2),
+            maxReconnectAttempts: 1000,
+          ),
+      fullRefresh: _fullRefresh,
+      selectedBillId: () => _selectedBillId,
+      selectedSessionId: () => _selectedDetailSessionId,
+      onRefresh: _handleRealtimeRefresh,
+    );
+  }
+
+  void _startRealtime() {
+    final rest = _restaurantId;
+    final realtime = _realtime;
+    if (realtime == null || rest == null) return;
+    unawaited(realtime.start(restaurantId: rest, token: _api.authToken));
+  }
+
+  void _restartRealtime() {
+    final realtime = _realtime;
+    if (realtime == null) return;
+    final rest = _restaurantId;
+    if (rest == null) {
+      unawaited(realtime.stop());
+      return;
+    }
+    unawaited(realtime.restart(restaurantId: rest, token: _api.authToken));
+  }
+
+  CashierRefreshSet _fullRefresh() {
     switch (_tab) {
       case 0:
-        _loadBills(silent: true, refreshDetail: false);
-        final id = _selectedBillId;
-        if (id != null) _loadDetail(id, silent: true);
+        return CashierRefreshSet(bills: true, detail: _selectedBillId != null);
       case 1:
-        _loadHistory(silent: true);
+        return const CashierRefreshSet(history: true);
       case 2:
-        _loadShift(silent: true);
+        return const CashierRefreshSet(shift: true);
       case 3:
-        _loadCustomerOrders(silent: true);
+        return const CashierRefreshSet(customerOrders: true);
+      default:
+        return CashierRefreshSet.none;
+    }
+  }
+
+  void _handleRealtimeRefresh(
+    CashierRefreshSet refresh,
+    CashierRefreshReason reason,
+  ) {
+    if (!mounted || _paying) return;
+    if (reason == CashierRefreshReason.poll &&
+        widget.monitor.status != ApiConnectionStatus.online) {
+      return;
+    }
+    switch (_tab) {
+      case 0:
+        if (refresh.bills) {
+          unawaited(_loadBills(silent: true, refreshDetail: false));
+        }
+        if (refresh.detail) {
+          final id = _selectedBillId;
+          if (id != null) unawaited(_loadDetail(id, silent: true));
+        }
+      case 1:
+        if (refresh.history) unawaited(_loadHistory(silent: true));
+      case 2:
+        if (refresh.shift) unawaited(_loadShift(silent: true));
+      case 3:
+        if (refresh.customerOrders) {
+          unawaited(_loadCustomerOrders(silent: true));
+        }
     }
   }
 
@@ -140,7 +211,8 @@ class _CashierPageState extends State<CashierPage> {
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    unawaited(_realtime?.dispose());
+    _realtime = null;
     widget.session.removeListener(_onSession);
     _search.dispose();
     _amount.removeListener(_onAmountChanged);
@@ -158,6 +230,7 @@ class _CashierPageState extends State<CashierPage> {
     _shiftSeq++;
     _selectedBillId = null;
     _detail = null;
+    _restartRealtime();
     if (mounted) {
       _loadBills();
       _loadShift();
@@ -891,6 +964,7 @@ class _CashierPageState extends State<CashierPage> {
         ),
       );
       if (!mounted) return;
+      final updatedId = jsonString(updated, 'id');
       setState(() {
         _detail = updated;
         _paying = false;
@@ -898,11 +972,11 @@ class _CashierPageState extends State<CashierPage> {
             ? 'Conta totalmente paga. Pode fechar a conta e emitir o recibo (não fiscal).'
             : 'Pagamento parcial registado. Restante: ${formatCents(jsonInt(updated, 'remaining_cents'))}.';
         _resetPaymentForm();
+        final index = _bills.indexWhere(
+          (b) => jsonString(b, 'id') == updatedId,
+        );
+        if (index >= 0) _bills[index] = {..._bills[index], ...updated};
       });
-      await _loadBills(refreshDetail: false);
-      _loadHistory();
-      _loadShift();
-      _loadCustomerOrders();
       widget.onDataChanged?.call();
     } on PosApiException catch (e) {
       if (!mounted) return;
@@ -912,6 +986,9 @@ class _CashierPageState extends State<CashierPage> {
             ? 'Sem confirmação do servidor. Não feche a conta offline. Repita o registo: a mesma chave de idempotência evita pagamento duplicado.'
             : e.message;
       });
+      if (mounted) {
+        _handleRealtimeRefresh(_fullRefresh(), CashierRefreshReason.poll);
+      }
     }
   }
 
@@ -1195,7 +1272,9 @@ class _CashierPageState extends State<CashierPage> {
       );
       final payload = jsonString(resp, 'payload_base64');
       if (payload.isEmpty) {
-        throw const PosApiException('A API não devolveu o recibo para impressão.');
+        throw const PosApiException(
+          'A API não devolveu o recibo para impressão.',
+        );
       }
       final sending = _printerService.send(config, base64Decode(payload));
       // System permission prompts must not be cut off by the client timeout.
@@ -1207,6 +1286,7 @@ class _CashierPageState extends State<CashierPage> {
       if (!mounted) return;
       final label = switch (config.kind) {
         DevicePrinterKind.lan => 'LAN',
+        DevicePrinterKind.wifi => 'Wi-Fi',
         DevicePrinterKind.bluetooth => 'Bluetooth',
         DevicePrinterKind.usb => 'USB',
       };

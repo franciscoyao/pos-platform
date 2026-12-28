@@ -20,6 +20,7 @@ const (
 	DefaultDBPassword = "pos_local_dev_password"
 	DefaultDBName     = "pos_platform"
 	DefaultDBSSLMode  = "disable"
+	DefaultDBMaxConns = 32
 )
 
 // Config is the full runtime configuration of the API process.
@@ -39,6 +40,7 @@ type DB struct {
 	Password string
 	Name     string
 	SSLMode  string
+	MaxConns int32
 }
 
 // Load reads configuration from the environment, falling back to local
@@ -47,6 +49,10 @@ func Load() (Config, error) {
 	port, err := strconv.Atoi(getenv("DB_PORT", strconv.Itoa(DefaultDBPort)))
 	if err != nil {
 		return Config{}, fmt.Errorf("DB_PORT must be a number: %w", err)
+	}
+	maxConns, err := strconv.Atoi(getenv("DB_MAX_CONNS", strconv.Itoa(DefaultDBMaxConns)))
+	if err != nil || maxConns <= 0 {
+		return Config{}, fmt.Errorf("DB_MAX_CONNS must be a positive number")
 	}
 
 	baseURL := strings.TrimRight(getenv("CUSTOMER_BASE_URL", "http://localhost"), "/")
@@ -68,6 +74,7 @@ func Load() (Config, error) {
 			Password: getenv("DB_PASSWORD", DefaultDBPassword),
 			Name:     getenv("DB_NAME", DefaultDBName),
 			SSLMode:  getenv("DB_SSLMODE", DefaultDBSSLMode),
+			MaxConns: int32(maxConns),
 		},
 	}, nil
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"pos-platform/backend/internal/database/sqlc"
 	"pos-platform/backend/internal/qr"
@@ -42,7 +43,7 @@ type zoneDTO struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
-func (s *server) toTableDTO(ctx context.Context, q *sqlc.Queries, t sqlc.DiningTable) tableDTO {
+func (s *server) toTableDTOWithBaseURL(t sqlc.DiningTable, baseURL string) tableDTO {
 	return tableDTO{
 		ID:           t.ID.String(),
 		RestaurantID: t.RestaurantID.String(),
@@ -55,24 +56,29 @@ func (s *server) toTableDTO(ctx context.Context, q *sqlc.Queries, t sqlc.DiningT
 		Height:       int(t.Height),
 		Disabled:     t.Disabled,
 		QrToken:      t.QrToken.String(),
-		QrPayload:    qr.Payload(s.customerBaseURLForRestaurant(ctx, q, t.RestaurantID), t.RestaurantID.String(), t.QrToken.String()),
+		QrPayload:    qr.Payload(baseURL, t.RestaurantID.String(), t.QrToken.String()),
 		CreatedAt:    t.CreatedAt,
 		UpdatedAt:    t.UpdatedAt,
 	}
 }
 
-func (s *server) zonesWithTables(ctx context.Context, q *sqlc.Queries, restaurantID uuid.UUID) ([]zoneDTO, error) {
-	zones, err := q.ListZonesByRestaurant(ctx, restaurantID)
+func (s *server) toTableDTOForRestaurant(t sqlc.DiningTable, rest sqlc.Restaurant) tableDTO {
+	return s.toTableDTOWithBaseURL(t, s.customerBaseURLFor(rest.Name))
+}
+
+func (s *server) zonesWithTables(ctx context.Context, q *sqlc.Queries, rest sqlc.Restaurant) ([]zoneDTO, error) {
+	zones, err := q.ListZonesByRestaurant(ctx, rest.ID)
 	if err != nil {
 		return nil, err
 	}
-	allTables, err := q.ListTablesByRestaurant(ctx, restaurantID)
+	allTables, err := q.ListTablesByRestaurant(ctx, rest.ID)
 	if err != nil {
 		return nil, err
 	}
+	baseURL := s.customerBaseURLFor(rest.Name)
 	byZone := map[uuid.UUID][]tableDTO{}
 	for _, t := range allTables {
-		byZone[t.ZoneID] = append(byZone[t.ZoneID], s.toTableDTO(ctx, q, t))
+		byZone[t.ZoneID] = append(byZone[t.ZoneID], s.toTableDTOWithBaseURL(t, baseURL))
 	}
 	out := make([]zoneDTO, 0, len(zones))
 	for _, z := range zones {
@@ -93,7 +99,7 @@ func (s *server) zonesWithTables(ctx context.Context, q *sqlc.Queries, restauran
 	return out, nil
 }
 
-func (s *server) zoneDTO(ctx context.Context, q *sqlc.Queries, z sqlc.DiningZone) (zoneDTO, error) {
+func (s *server) zoneDTO(ctx context.Context, q *sqlc.Queries, z sqlc.DiningZone, rest sqlc.Restaurant) (zoneDTO, error) {
 	tables, err := q.ListTablesByZone(ctx, z.ID)
 	if err != nil {
 		return zoneDTO{}, err
@@ -108,9 +114,21 @@ func (s *server) zoneDTO(ctx context.Context, q *sqlc.Queries, z sqlc.DiningZone
 		UpdatedAt:    z.UpdatedAt,
 	}
 	for _, t := range tables {
-		dto.Tables = append(dto.Tables, s.toTableDTO(ctx, q, t))
+		dto.Tables = append(dto.Tables, s.toTableDTOForRestaurant(t, rest))
 	}
 	return dto, nil
+}
+
+func (s *server) emitFloorUpdated(ctx context.Context, restaurantID uuid.UUID, action string, fields map[string]any) {
+	payload := map[string]any{"action": action}
+	for k, v := range fields {
+		payload[k] = v
+	}
+	var events []pendingEvent
+	if err := s.emitEvent(ctx, s.q, &events, restaurantID, "floor.updated", pgtype.UUID{}, pgtype.UUID{}, payload); err != nil {
+		return
+	}
+	s.publishEvents(events)
 }
 
 func validateTableGeometry(label string, capacity, width, height int) error {
@@ -157,10 +175,11 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, restID); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, restID)
+		if err != nil {
 			return nil, err
 		}
-		zones, err := s.zonesWithTables(ctx, s.q, restID)
+		zones, err := s.zonesWithTables(ctx, s.q, *rest)
 		if err != nil {
 			return nil, errInternal(err)
 		}
@@ -188,7 +207,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, restID, adminRole...); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, restID, adminRole...)
+		if err != nil {
 			return nil, err
 		}
 		name := trimmed(input.Body.Name)
@@ -199,7 +219,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "")
 		}
-		dto, err := s.zoneDTO(ctx, s.q, zone)
+		s.emitFloorUpdated(ctx, restID, "zone.created", map[string]any{"zone_id": zone.ID.String()})
+		dto, err := s.zoneDTO(ctx, s.q, zone, *rest)
 		if err != nil {
 			return nil, errInternal(err)
 		}
@@ -230,7 +251,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "zone not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, zone.RestaurantID, adminRole...); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, zone.RestaurantID, adminRole...)
+		if err != nil {
 			return nil, err
 		}
 		name := trimmed(input.Body.Name)
@@ -241,7 +263,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "zone not found")
 		}
-		dto, err := s.zoneDTO(ctx, s.q, updated)
+		s.emitFloorUpdated(ctx, zone.RestaurantID, "zone.updated", map[string]any{"zone_id": zoneID.String()})
+		dto, err := s.zoneDTO(ctx, s.q, updated, *rest)
 		if err != nil {
 			return nil, errInternal(err)
 		}
@@ -279,8 +302,12 @@ func (s *server) registerTables(h huma.API) {
 		if count > 0 {
 			return nil, errConflict("Remove the tables from this zone before archiving it.")
 		}
-		if _, err := s.q.ArchiveZone(ctx, zoneID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, mapDBError(err, "")
+		if _, err := s.q.ArchiveZone(ctx, zoneID); err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return nil, mapDBError(err, "")
+			}
+		} else {
+			s.emitFloorUpdated(ctx, zone.RestaurantID, "zone.archived", map[string]any{"zone_id": zoneID.String()})
 		}
 		return &struct{}{}, nil
 	})
@@ -315,7 +342,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "zone not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, zone.RestaurantID, adminRole...); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, zone.RestaurantID, adminRole...)
+		if err != nil {
 			return nil, err
 		}
 		if zone.ArchivedAt.Valid {
@@ -349,7 +377,10 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "")
 		}
-		return &struct{ Body tableDTO }{Body: s.toTableDTO(ctx, s.q, table)}, nil
+		s.emitFloorUpdated(ctx, rest.ID, "table.created", map[string]any{
+			"zone_id": zoneID.String(), "table_id": table.ID.String(),
+		})
+		return &struct{ Body tableDTO }{Body: s.toTableDTOForRestaurant(table, *rest)}, nil
 	})
 
 	huma.Register(h, huma.Operation{
@@ -380,7 +411,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "table not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, table.RestaurantID, adminRole...); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, table.RestaurantID, adminRole...)
+		if err != nil {
 			return nil, err
 		}
 		body := input.Body
@@ -418,7 +450,10 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "table not found")
 		}
-		return &struct{ Body tableDTO }{Body: s.toTableDTO(ctx, s.q, updated)}, nil
+		s.emitFloorUpdated(ctx, rest.ID, "table.updated", map[string]any{
+			"zone_id": zoneID.String(), "table_id": tableID.String(),
+		})
+		return &struct{ Body tableDTO }{Body: s.toTableDTOForRestaurant(updated, *rest)}, nil
 	})
 
 	huma.Register(h, huma.Operation{
@@ -446,7 +481,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "table not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, table.RestaurantID, adminRole...); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, table.RestaurantID, adminRole...)
+		if err != nil {
 			return nil, err
 		}
 		if err := validatePosition(input.Body.PositionX, input.Body.PositionY); err != nil {
@@ -458,7 +494,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "table not found")
 		}
-		return &struct{ Body tableDTO }{Body: s.toTableDTO(ctx, s.q, updated)}, nil
+		s.emitFloorUpdated(ctx, rest.ID, "table.moved", map[string]any{"table_id": tableID.String()})
+		return &struct{ Body tableDTO }{Body: s.toTableDTOForRestaurant(updated, *rest)}, nil
 	})
 
 	huma.Register(h, huma.Operation{
@@ -485,7 +522,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "table not found")
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, table.RestaurantID, adminRole...); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, table.RestaurantID, adminRole...)
+		if err != nil {
 			return nil, err
 		}
 		if input.Body.Disabled {
@@ -497,7 +535,10 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, mapDBError(err, "table not found")
 		}
-		return &struct{ Body tableDTO }{Body: s.toTableDTO(ctx, s.q, updated)}, nil
+		s.emitFloorUpdated(ctx, rest.ID, "table.disabled_changed", map[string]any{
+			"table_id": tableID.String(), "disabled": input.Body.Disabled,
+		})
+		return &struct{ Body tableDTO }{Body: s.toTableDTOForRestaurant(updated, *rest)}, nil
 	})
 
 	huma.Register(h, huma.Operation{
@@ -534,6 +575,7 @@ func (s *server) registerTables(h huma.API) {
 			}
 			return nil, errInternal(err)
 		}
+		s.emitFloorUpdated(ctx, table.RestaurantID, "table.deleted", map[string]any{"table_id": tableID.String()})
 		return &struct{}{}, nil
 	})
 
@@ -561,7 +603,8 @@ func (s *server) registerTables(h huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, restID, adminRole...); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, restID, adminRole...)
+		if err != nil {
 			return nil, err
 		}
 		existing, err := s.q.ListTablesByRestaurant(ctx, restID)
@@ -598,7 +641,8 @@ func (s *server) registerTables(h huma.API) {
 		if txErr != nil {
 			return nil, mapDBError(txErr, "")
 		}
-		zones, err := s.zonesWithTables(ctx, s.q, restID)
+		s.emitFloorUpdated(ctx, restID, "layout.saved", nil)
+		zones, err := s.zonesWithTables(ctx, s.q, *rest)
 		if err != nil {
 			return nil, errInternal(err)
 		}

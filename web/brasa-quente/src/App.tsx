@@ -1,17 +1,80 @@
+import { useEffect, useState, type ComponentType } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Header } from './components/Header';
+import { LoadingBlock } from './components/ui';
 import { CartProvider } from './lib/CartContext';
 import { I18nProvider, useI18n } from './lib/i18n';
-import { CartPage } from './pages/CartPage';
-import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
-import { MenuPage } from './pages/MenuPage';
-import { ReservationPage } from './pages/ReservationPage';
-import { ReservationStatusPage } from './pages/ReservationStatusPage';
-import { QrOrderPage } from './pages/QrOrderPage';
-import { QrSessionPage } from './pages/QrSessionPage';
-import { TrackingPage } from './pages/TrackingPage';
 import { site } from './site';
+
+function RouteLoading() {
+  return (
+    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
+      <LoadingBlock />
+    </main>
+  );
+}
+
+// Loads a route chunk on first render without Suspense's ~300ms fallback
+// throttle, keeping direct menu/order navigation responsive.
+function lazyPage(loader: () => Promise<{ default: ComponentType }>) {
+  let Loaded: ComponentType | null = null;
+  let pending: Promise<void> | null = null;
+  let failure: unknown = null;
+
+  function load() {
+    if (!pending) {
+      pending = loader().then(
+        (module) => {
+          Loaded = module.default;
+        },
+        (error) => {
+          failure = error;
+        },
+      );
+    }
+    return pending;
+  }
+
+  return function LazyRoute() {
+    const [, forceRender] = useState(0);
+    useEffect(() => {
+      if (Loaded || failure) return;
+      let active = true;
+      void load().then(() => {
+        if (active) forceRender((n) => n + 1);
+      });
+      return () => {
+        active = false;
+      };
+    }, []);
+    if (failure) throw failure;
+    if (!Loaded) return <RouteLoading />;
+    const Component = Loaded;
+    return <Component />;
+  };
+}
+
+const CartPage = lazyPage(() => import('./pages/CartPage').then((m) => ({ default: m.CartPage })));
+const CheckoutPage = lazyPage(() =>
+  import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })),
+);
+const MenuPage = lazyPage(() => import('./pages/MenuPage').then((m) => ({ default: m.MenuPage })));
+const ReservationPage = lazyPage(() =>
+  import('./pages/ReservationPage').then((m) => ({ default: m.ReservationPage })),
+);
+const ReservationStatusPage = lazyPage(() =>
+  import('./pages/ReservationStatusPage').then((m) => ({ default: m.ReservationStatusPage })),
+);
+const QrOrderPage = lazyPage(() =>
+  import('./pages/QrOrderPage').then((m) => ({ default: m.QrOrderPage })),
+);
+const QrSessionPage = lazyPage(() =>
+  import('./pages/QrSessionPage').then((m) => ({ default: m.QrSessionPage })),
+);
+const TrackingPage = lazyPage(() =>
+  import('./pages/TrackingPage').then((m) => ({ default: m.TrackingPage })),
+);
 
 function Footer() {
   const { t, lang, setLang, pick } = useI18n();
@@ -34,6 +97,7 @@ function Footer() {
                 <img
                   src={site.logo}
                   alt=""
+                  decoding="async"
                   className="h-12 w-12 rounded-[0.95rem] object-cover sm:h-14 sm:w-14"
                 />
               </span>

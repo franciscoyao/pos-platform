@@ -296,16 +296,19 @@ type PrintJob struct {
 }
 
 type Printer struct {
-	ID           uuid.UUID `json:"id"`
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	Name         string    `json:"name"`
-	IpAddress    string    `json:"ip_address"`
-	Port         int32     `json:"port"`
-	Station      string    `json:"station"`
-	PaperWidthMm int32     `json:"paper_width_mm"`
-	Enabled      bool      `json:"enabled"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID             uuid.UUID `json:"id"`
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	Name           string    `json:"name"`
+	IpAddress      string    `json:"ip_address"`
+	Port           int32     `json:"port"`
+	Station        string    `json:"station"`
+	PaperWidthMm   int32     `json:"paper_width_mm"`
+	Enabled        bool      `json:"enabled"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	ConnectionType string    `json:"connection_type"`
+	DeviceAddress  string    `json:"device_address"`
+	DeviceName     string    `json:"device_name"`
 }
 
 type Product struct {

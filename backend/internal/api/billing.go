@@ -344,23 +344,10 @@ func (s *server) billDetailDTO(ctx context.Context, q *sqlc.Queries, bill sqlc.B
 			CreatedBy: optionalUUIDPtr(r.CreatedBy), CreatedByName: r.CreatedByName, CreatedAt: r.CreatedAt,
 		})
 	}
-	if bill.SessionID.Valid {
-		if sess, err := q.GetSession(ctx, optionalUUID(bill.SessionID)); err == nil {
-			if table, err := q.GetDiningTable(ctx, sess.TableID); err == nil {
-				dto.TableLabel = table.Label
-			}
-			dto.GuestCount = int(sess.GuestCount)
-		}
-	}
-	if bill.OrderID.Valid {
-		if order, err := q.GetOrder(ctx, optionalUUID(bill.OrderID)); err == nil {
-			dto.PickupNumber = order.PickupNumber
-			if dto.TableLabel == "" && order.TableID.Valid {
-				if table, err := q.GetDiningTable(ctx, optionalUUID(order.TableID)); err == nil {
-					dto.TableLabel = table.Label
-				}
-			}
-		}
+	if contextRow, err := q.GetBillContext(ctx, bill.ID); err == nil {
+		dto.TableLabel = contextRow.TableLabel
+		dto.GuestCount = int(contextRow.GuestCount)
+		dto.PickupNumber = contextRow.PickupNumber
 	}
 	return dto, nil
 }
@@ -372,7 +359,7 @@ func maxInt64(a, b int64) int64 {
 	return b
 }
 
-func (s *server) billSummaryFromRow(ctx context.Context, q *sqlc.Queries, bill sqlc.Bill, tableLabel string) billSummaryDTO {
+func (s *server) billSummaryFromRow(bill sqlc.Bill, tableLabel string, orderTableLabel *string, pickupNumber *int32) billSummaryDTO {
 	out := billSummaryDTO{
 		ID: bill.ID.String(), RestaurantID: bill.RestaurantID.String(),
 		SessionID: optionalUUIDPtr(bill.SessionID), OrderID: optionalUUIDPtr(bill.OrderID),
@@ -381,17 +368,11 @@ func (s *server) billSummaryFromRow(ctx context.Context, q *sqlc.Queries, bill s
 		PaidCents: bill.PaidCents, RemainingCents: maxInt64(bill.TotalCents-bill.PaidCents, 0),
 		TableLabel: tableLabel, CreatedAt: bill.CreatedAt, UpdatedAt: bill.UpdatedAt, ClosedAt: optionalTime(bill.ClosedAt),
 	}
-	if bill.OrderID.Valid && bill.Type == "takeaway" {
-		if order, err := q.GetOrder(ctx, optionalUUID(bill.OrderID)); err == nil {
-			out.PickupNumber = order.PickupNumber
-		}
+	if out.TableLabel == "" && orderTableLabel != nil {
+		out.TableLabel = *orderTableLabel
 	}
-	if out.TableLabel == "" && bill.OrderID.Valid {
-		if order, err := q.GetOrder(ctx, optionalUUID(bill.OrderID)); err == nil && order.TableID.Valid {
-			if table, err := q.GetDiningTable(ctx, optionalUUID(order.TableID)); err == nil {
-				out.TableLabel = table.Label
-			}
-		}
+	if bill.Type == "takeaway" {
+		out.PickupNumber = pickupNumber
 	}
 	return out
 }
@@ -844,17 +825,56 @@ func (s *server) registerShifts(h huma.API) {
 		if err != nil {
 			return nil, errInternal(err)
 		}
+		cashPayments, err := s.q.SumCashPaymentsForRestaurantShifts(ctx, restID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		cashRefunds, err := s.q.SumCashRefundsForRestaurantShifts(ctx, restID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		movements, err := s.q.SumCashMovementsForRestaurantShifts(ctx, restID)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		cashSalesByShift := make(map[uuid.UUID]int64, len(cashPayments))
+		for _, r := range cashPayments {
+			if r.ShiftID.Valid {
+				cashSalesByShift[uuid.UUID(r.ShiftID.Bytes)] = r.Total
+			}
+		}
+		cashRefundsByShift := make(map[uuid.UUID]int64, len(cashRefunds))
+		for _, r := range cashRefunds {
+			if r.ShiftID.Valid {
+				cashRefundsByShift[uuid.UUID(r.ShiftID.Bytes)] = r.Total
+			}
+		}
+		movementsByShift := make(map[uuid.UUID]sqlc.SumCashMovementsForRestaurantShiftsRow, len(movements))
+		for _, r := range movements {
+			movementsByShift[r.ShiftID] = r
+		}
 		out := make([]shiftDTO, 0, len(rows))
 		for _, row := range rows {
-			shift := sqlc.CashShift{
-				ID: row.ID, RestaurantID: row.RestaurantID, Status: row.Status, OpenedBy: row.OpenedBy,
-				OpenedAt: row.OpenedAt, OpeningFloatCents: row.OpeningFloatCents,
-				CountedClosingCents: row.CountedClosingCents, ExpectedClosingCents: row.ExpectedClosingCents,
-				DifferenceCents: row.DifferenceCents, ClosedBy: row.ClosedBy, ClosedAt: row.ClosedAt, Notes: row.Notes,
+			cashSales := cashSalesByShift[row.ID]
+			refunds := cashRefundsByShift[row.ID]
+			mov := movementsByShift[row.ID]
+			summary := shiftSummaryDTO{
+				OpeningFloatCents:    row.OpeningFloatCents,
+				CashSalesCents:       cashSales,
+				CashRefundsCents:     refunds,
+				PayInCents:           mov.PayIn,
+				PayOutCents:          mov.PayOut,
+				ExpectedClosingCents: row.OpeningFloatCents + cashSales - refunds + mov.PayIn - mov.PayOut,
+				CountedClosingCents:  row.CountedClosingCents,
+				DifferenceCents:      row.DifferenceCents,
 			}
-			dto, err := s.shiftDTO(ctx, s.q, shift)
-			if err != nil {
-				return nil, errInternal(err)
+			dto := shiftDTO{
+				ID: row.ID.String(), RestaurantID: row.RestaurantID.String(), Status: row.Status,
+				OpenedBy: optionalUUIDPtr(row.OpenedBy), OpenedAt: row.OpenedAt,
+				OpeningFloatCents: row.OpeningFloatCents, CountedClosingCents: row.CountedClosingCents,
+				ExpectedClosingCents: row.ExpectedClosingCents, DifferenceCents: row.DifferenceCents,
+				ClosedBy: optionalUUIDPtr(row.ClosedBy), ClosedAt: optionalTime(row.ClosedAt),
+				Notes: row.Notes, Summary: summary,
 			}
 			if row.OpenedByName != nil {
 				dto.OpenedByName = *row.OpenedByName
@@ -927,11 +947,11 @@ func (s *server) buildReceipt(ctx context.Context, q *sqlc.Queries, billID uuid.
 	if err != nil {
 		return receiptDTO{}, printing.ReceiptPrint{}, err
 	}
-	items, err := q.ListBillItemsByBill(ctx, billID)
-	if err != nil {
-		return receiptDTO{}, printing.ReceiptPrint{}, err
+	entries := make([]billItemLike, 0, len(detail.Items))
+	for _, it := range detail.Items {
+		entries = append(entries, billItemLike{rate: it.VatRateBps, line: it.LineTotalCents})
 	}
-	breakdown := computeVatBreakdown(items, bill.TotalCents)
+	breakdown := computeVatBreakdownFrom(entries, bill.TotalCents)
 	rec := receiptDTO{
 		BillID: billID.String(), RestaurantName: rest.Name, Address: rest.Address, Phone: rest.Phone, Email: rest.Email,
 		OrderType: bill.Type, TableLabel: detail.TableLabel, PickupNumber: detail.PickupNumber,
@@ -1039,12 +1059,12 @@ func (s *server) registerBilling(h huma.API) {
 			return nil, errUnprocessable("type must be dine_in, takeaway or all")
 		}
 		search := strings.ToLower(trimmed(input.Search))
-		out := []billSummaryDTO{}
 		if status == "open" {
 			rows, err := s.q.ListOpenBillsByRestaurant(ctx, restID)
 			if err != nil {
 				return nil, errInternal(err)
 			}
+			out := make([]billSummaryDTO, 0, len(rows))
 			for _, r := range rows {
 				bill := sqlc.Bill{
 					ID: r.ID, RestaurantID: r.RestaurantID, SessionID: r.SessionID, OrderID: r.OrderID,
@@ -1056,7 +1076,7 @@ func (s *server) registerBilling(h huma.API) {
 				if r.TableLabel != nil {
 					label = *r.TableLabel
 				}
-				summary := s.billSummaryFromRow(ctx, s.q, bill, label)
+				summary := s.billSummaryFromRow(bill, label, r.OrderTableLabel, r.PickupNumber)
 				if typeFilter != "" && summary.Type != typeFilter {
 					continue
 				}
@@ -1071,6 +1091,7 @@ func (s *server) registerBilling(h huma.API) {
 		if err != nil {
 			return nil, errInternal(err)
 		}
+		out := make([]billSummaryDTO, 0, len(rows))
 		for _, r := range rows {
 			if status != "all" && r.Status != status {
 				continue
@@ -1085,7 +1106,7 @@ func (s *server) registerBilling(h huma.API) {
 			if r.TableLabel != nil {
 				label = *r.TableLabel
 			}
-			summary := s.billSummaryFromRow(ctx, s.q, bill, label)
+			summary := s.billSummaryFromRow(bill, label, r.OrderTableLabel, r.PickupNumber)
 			if typeFilter != "" && summary.Type != typeFilter {
 				continue
 			}

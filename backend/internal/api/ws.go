@@ -289,14 +289,10 @@ func (s *server) handlePublicWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if replayAfter >= 0 {
-		events, err := s.q.ListEventsAfter(r.Context(), sqlc.ListEventsAfterParams{RestaurantID: session.RestaurantID, ID: replayAfter})
+		events, err := s.q.ListSessionEventsAfter(r.Context(), sqlc.ListSessionEventsAfterParams{SessionID: session.ID, After: replayAfter})
 		if err == nil {
 			for _, ev := range events {
-				msg := eventToWSMessage(ev)
-				if !client.accepts(msg) {
-					continue
-				}
-				if err := writeMsg(msg); err != nil {
+				if err := writeMsg(eventToWSMessage(ev)); err != nil {
 					return
 				}
 			}

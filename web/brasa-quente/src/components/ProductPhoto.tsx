@@ -46,6 +46,7 @@ export function ProductPhoto({ product, size = 'thumb', className = '' }: Produc
       src={src}
       alt=""
       loading={size === 'thumb' ? 'lazy' : undefined}
+      decoding="async"
       onLoad={() => setLoaded(true)}
       onError={() => setFailedSrc(src)}
       className={`bg-[#F3E7D6] object-cover transition-opacity duration-300 ${

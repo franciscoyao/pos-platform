@@ -73,11 +73,12 @@ SELECT * FROM orders WHERE session_id = $1 ORDER BY round_number, created_at, id
 
 -- name: ListOrdersBySessionWithMerged :many
 SELECT o.* FROM orders o
-WHERE o.session_id = sqlc.arg(session_id)
-   OR o.session_id IN (
-       SELECT s.id FROM table_sessions s
-       WHERE s.merged_into_session_id = sqlc.arg(session_id) AND s.status = 'merged'
-   )
+WHERE o.session_id = ANY (
+    ARRAY[sqlc.arg(session_id)::uuid] || ARRAY(
+        SELECT s.id FROM table_sessions s
+        WHERE s.merged_into_session_id = sqlc.arg(session_id) AND s.status = 'merged'
+    )
+)
 ORDER BY o.created_at, o.id;
 
 -- name: CountOrdersBySession :one
@@ -85,11 +86,12 @@ SELECT count(*)::bigint FROM orders WHERE session_id = $1;
 
 -- name: CountOrdersBySessionWithMerged :one
 SELECT count(*)::bigint FROM orders o
-WHERE o.session_id = sqlc.arg(session_id)
-   OR o.session_id IN (
-       SELECT s.id FROM table_sessions s
-       WHERE s.merged_into_session_id = sqlc.arg(session_id) AND s.status = 'merged'
-   );
+WHERE o.session_id = ANY (
+    ARRAY[sqlc.arg(session_id)::uuid] || ARRAY(
+        SELECT s.id FROM table_sessions s
+        WHERE s.merged_into_session_id = sqlc.arg(session_id) AND s.status = 'merged'
+    )
+);
 
 -- name: GetMergedSessionByTable :one
 SELECT * FROM table_sessions
@@ -305,6 +307,13 @@ WHERE restaurant_id = $1 AND id > $2
 ORDER BY id
 LIMIT 500;
 
+-- name: ListSessionEventsAfter :many
+SELECT * FROM order_events
+WHERE session_id = sqlc.arg(session_id)::uuid
+  AND id > sqlc.arg(after)
+ORDER BY id
+LIMIT 500;
+
 -- name: GetLatestEventID :one
 SELECT COALESCE(MAX(id), 0)::bigint AS latest_id FROM order_events WHERE restaurant_id = $1;
 
@@ -360,3 +369,52 @@ WHERE restaurant_id = $1
   AND pickup_at IS NOT NULL
   AND pickup_at >= now()
   AND status NOT IN ('rejected', 'cancelled', 'collected');
+
+-- name: ListOrderItemsByOrders :many
+SELECT * FROM order_items
+WHERE order_id = ANY(sqlc.arg(order_ids)::uuid[])
+ORDER BY order_id, created_at, id;
+
+-- name: ListOrderItemModifiersByOrders :many
+SELECT om.*, oi.order_id
+FROM order_item_modifiers om
+JOIN order_items oi ON oi.id = om.order_item_id
+WHERE oi.order_id = ANY(sqlc.arg(order_ids)::uuid[])
+ORDER BY oi.order_id, om.id;
+
+
+-- name: ListOpenBillsByOrders :many
+SELECT order_id, id AS bill_id, total_cents, paid_cents
+FROM bills
+WHERE order_id = ANY(sqlc.arg(order_ids)::uuid[]) AND status = 'open';
+
+-- name: InsertOrderItemsBatch :many
+INSERT INTO order_items (
+    id, order_id, product_id, product_name_pt, product_name_en, unit_price_cents,
+    vat_rate_bps, quantity, course, station, allergens, dietary, notes, line_total_cents,
+    prep_minutes
+)
+SELECT
+    x.id, x.order_id, x.product_id, x.product_name_pt, x.product_name_en, x.unit_price_cents,
+    x.vat_rate_bps, x.quantity, x.course, x.station, x.allergens, x.dietary, x.notes,
+    x.line_total_cents, x.prep_minutes
+FROM jsonb_to_recordset(sqlc.arg(payload)::jsonb) AS x(
+    id uuid, order_id uuid, product_id uuid, product_name_pt text, product_name_en text,
+    unit_price_cents bigint, vat_rate_bps integer, quantity integer, course text, station text,
+    allergens text[], dietary text[], notes text, line_total_cents bigint, prep_minutes integer
+)
+RETURNING *;
+
+-- name: InsertOrderItemModifiersBatch :many
+INSERT INTO order_item_modifiers (
+    id, order_item_id, modifier_option_id, group_name_pt, group_name_en,
+    option_name_pt, option_name_en, price_adjustment_cents
+)
+SELECT
+    x.id, x.order_item_id, x.modifier_option_id, x.group_name_pt, x.group_name_en,
+    x.option_name_pt, x.option_name_en, x.price_adjustment_cents
+FROM jsonb_to_recordset(sqlc.arg(payload)::jsonb) AS x(
+    id uuid, order_item_id uuid, modifier_option_id uuid, group_name_pt text, group_name_en text,
+    option_name_pt text, option_name_en text, price_adjustment_cents bigint
+)
+RETURNING *;

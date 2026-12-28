@@ -16,7 +16,58 @@ const devicePrinterChannel = MethodChannel('pos_staff/printer');
 String waiterPrinterPrefKey(String restaurantId) =>
     'waiter_printer_$restaurantId';
 
-enum DevicePrinterKind { lan, bluetooth, usb }
+/// Supported thermal printer connection types across all POS Platform apps.
+enum DevicePrinterKind { lan, wifi, bluetooth, usb }
+
+extension DevicePrinterKindX on DevicePrinterKind {
+  bool get isNetwork =>
+      this == DevicePrinterKind.lan || this == DevicePrinterKind.wifi;
+
+  String label({String language = 'pt'}) {
+    final en = language == 'en';
+    switch (this) {
+      case DevicePrinterKind.lan:
+        return 'LAN';
+      case DevicePrinterKind.wifi:
+        return 'Wi-Fi';
+      case DevicePrinterKind.bluetooth:
+        return 'Bluetooth';
+      case DevicePrinterKind.usb:
+        return en ? 'USB' : 'USB';
+    }
+  }
+}
+
+DevicePrinterKind parseDevicePrinterKind(String raw) {
+  final value = raw.trim().toLowerCase();
+  for (final candidate in DevicePrinterKind.values) {
+    if (candidate.name == value) return candidate;
+  }
+  return DevicePrinterKind.lan;
+}
+
+/// Human-readable target summary for a backend station printer map.
+String stationPrinterTargetLabel(Map<String, dynamic> printer) {
+  final kind = parseDevicePrinterKind(
+    jsonString(printer, 'connection_type', 'lan'),
+  );
+  final ip = jsonString(printer, 'ip_address');
+  final port = jsonInt(printer, 'port', 9100);
+  final devAddr = jsonString(printer, 'device_address');
+  final devName = jsonString(printer, 'device_name');
+  switch (kind) {
+    case DevicePrinterKind.lan:
+      return 'LAN $ip:$port';
+    case DevicePrinterKind.wifi:
+      return 'Wi-Fi $ip:$port';
+    case DevicePrinterKind.bluetooth:
+      return devName.isNotEmpty
+          ? 'Bluetooth $devName ($devAddr)'
+          : 'Bluetooth $devAddr';
+    case DevicePrinterKind.usb:
+      return 'USB $devName';
+  }
+}
 
 class DevicePrinterConfig {
   const DevicePrinterConfig({
@@ -40,6 +91,7 @@ class DevicePrinterConfig {
   bool get isConfigured {
     switch (kind) {
       case DevicePrinterKind.lan:
+      case DevicePrinterKind.wifi:
         return host.trim().isNotEmpty && port > 0 && port <= 65535;
       case DevicePrinterKind.bluetooth:
         return deviceAddress.trim().isNotEmpty;
@@ -52,10 +104,14 @@ class DevicePrinterConfig {
     switch (kind) {
       case DevicePrinterKind.lan:
         return 'LAN ${host.trim()}:$port';
+      case DevicePrinterKind.wifi:
+        return 'Wi-Fi ${host.trim()}:$port';
       case DevicePrinterKind.bluetooth:
-        return 'Bluetooth $deviceAddress';
+        return deviceName.trim().isNotEmpty
+            ? 'Bluetooth ${deviceName.trim()}'
+            : 'Bluetooth ${deviceAddress.trim()}';
       case DevicePrinterKind.usb:
-        return 'USB $deviceName';
+        return 'USB ${deviceName.trim()}';
     }
   }
 
@@ -90,11 +146,7 @@ class DevicePrinterConfig {
   };
 
   factory DevicePrinterConfig.fromJson(Map<String, dynamic> json) {
-    final kindName = jsonString(json, 'kind');
-    var kind = DevicePrinterKind.lan;
-    for (final candidate in DevicePrinterKind.values) {
-      if (candidate.name == kindName) kind = candidate;
-    }
+    final kind = parseDevicePrinterKind(jsonString(json, 'kind'));
     final port = jsonInt(json, 'port', 9100);
     return DevicePrinterConfig(
       kind: kind,
@@ -133,6 +185,13 @@ Future<void> saveDevicePrinterConfig(
   return database.setPrefPayload(prefKey, jsonEncode(config.toJson()));
 }
 
+Future<void> deleteDevicePrinterConfig(
+  AppDatabase database,
+  String prefKey,
+) {
+  return database.setPrefPayload(prefKey, '');
+}
+
 class DevicePrinterDevice {
   const DevicePrinterDevice({
     required this.name,
@@ -143,6 +202,59 @@ class DevicePrinterDevice {
   final String name;
   final String id;
   final String detail;
+}
+
+/// Discovered TCP/ESC-POS network printer reachable on the local LAN or Wi-Fi.
+class DiscoveredNetworkPrinter {
+  const DiscoveredNetworkPrinter({
+    required this.host,
+    required this.port,
+    this.interfaceName = '',
+    this.latencyMs = 0,
+  });
+
+  final String host;
+  final int port;
+  final String interfaceName;
+  final int latencyMs;
+}
+
+typedef TcpProbe = Future<int?> Function(String host, int port, int timeoutMs);
+
+Future<int?> defaultTcpProbe(String host, int port, int timeoutMs) async {
+  final sw = Stopwatch()..start();
+  Socket? socket;
+  try {
+    socket = await Socket.connect(
+      host,
+      port,
+      timeout: Duration(milliseconds: timeoutMs),
+    );
+    sw.stop();
+    return sw.elapsedMilliseconds;
+  } catch (_) {
+    return null;
+  } finally {
+    socket?.destroy();
+  }
+}
+
+/// Extracts a `/24` IPv4 prefix (e.g. `192.168.1`) from an IP address or
+/// prefix string. Returns null if invalid.
+String? ipv4SubnetPrefix(String input) {
+  final parts = input.trim().split('.');
+  if (parts.length < 3 || parts.length > 4) return null;
+  final nums = <int>[];
+  for (final p in parts.take(3)) {
+    final n = int.tryParse(p);
+    if (n == null || n < 0 || n > 255) return null;
+    nums.add(n);
+  }
+  if (parts.length == 4) {
+    final last = int.tryParse(parts[3]);
+    if (last == null || last < 0 || last > 255) return null;
+  }
+  return nums.join('.');
 }
 
 class DevicePrinterException implements Exception {
@@ -175,7 +287,8 @@ Future<void> sendLanPrinterBytes(
   try {
     socket.add(bytes);
     await socket.flush();
-    await Future<void>.delayed(const Duration(milliseconds: 180));
+    // Allow Epson TM-m30II to drain and complete auto-cut before close/destroy.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
     await socket.close();
   } finally {
     socket.destroy();
@@ -194,18 +307,24 @@ bool devicePrinterWaitsForPermission(DevicePrinterConfig config) {
 }
 
 class DevicePrinterService {
-  DevicePrinterService({MethodChannel? channel, TcpPrintSender? tcpSender})
-    : _channel = channel ?? devicePrinterChannel,
-      _tcpSender = tcpSender ?? sendLanPrinterBytes;
+  DevicePrinterService({
+    MethodChannel? channel,
+    TcpPrintSender? tcpSender,
+    TcpProbe? tcpProbe,
+  }) : _channel = channel ?? devicePrinterChannel,
+       _tcpSender = tcpSender ?? sendLanPrinterBytes,
+       _tcpProbe = tcpProbe ?? defaultTcpProbe;
 
   final MethodChannel _channel;
   final TcpPrintSender _tcpSender;
+  final TcpProbe _tcpProbe;
 
   static const lanTimeoutMs = 8000;
 
   Future<void> send(DevicePrinterConfig config, Uint8List bytes) async {
     switch (config.kind) {
       case DevicePrinterKind.lan:
+      case DevicePrinterKind.wifi:
         try {
           await _tcpSender(
             config.host.trim(),
@@ -214,7 +333,10 @@ class DevicePrinterService {
             lanTimeoutMs,
           );
         } on SocketException catch (e) {
-          throw DevicePrinterException('LAN', e.message);
+          throw DevicePrinterException(
+            config.kind == DevicePrinterKind.wifi ? 'WIFI' : 'LAN',
+            e.message,
+          );
         } on TimeoutException catch (e) {
           throw DevicePrinterException('TIMEOUT', e.message ?? '');
         }
@@ -229,6 +351,84 @@ class DevicePrinterService {
           'data': bytes,
         });
     }
+  }
+
+  /// Scans local IPv4 `/24` subnet(s) (or [customSubnet]) for ESC/POS printers
+  /// listening on raw TCP [port] (default 9100). Honest TCP probe — no fake
+  /// entries.
+  Future<List<DiscoveredNetworkPrinter>> discoverNetworkPrinters({
+    int port = 9100,
+    String? customSubnet,
+    int probeTimeoutMs = 300,
+    int concurrency = 32,
+    bool Function()? isCancelled,
+  }) async {
+    final subnets = <({String prefix, String iface, String? selfIp})>[];
+    final seenPrefixes = <String>{};
+
+    final override = customSubnet == null ? null : ipv4SubnetPrefix(customSubnet);
+    if (override != null) {
+      subnets.add((prefix: override, iface: 'sub-rede', selfIp: null));
+      seenPrefixes.add(override);
+    } else {
+      try {
+        final ifaces = await NetworkInterface.list(
+          type: InternetAddressType.IPv4,
+          includeLoopback: false,
+        );
+        for (final iface in ifaces) {
+          for (final addr in iface.addresses) {
+            final ip = addr.address;
+            if (ip.startsWith('127.') || ip.startsWith('169.254.')) continue;
+            final prefix = ipv4SubnetPrefix(ip);
+            if (prefix != null && seenPrefixes.add(prefix)) {
+              subnets.add((prefix: prefix, iface: iface.name, selfIp: ip));
+            }
+          }
+        }
+      } catch (_) {
+        return const [];
+      }
+    }
+
+    if (subnets.isEmpty) return const [];
+
+    final targets = <({String host, String iface})>[];
+    for (final s in subnets) {
+      for (var hostNum = 1; hostNum <= 254; hostNum++) {
+        final host = '${s.prefix}.$hostNum';
+        if (host == s.selfIp) continue;
+        targets.add((host: host, iface: s.iface));
+      }
+    }
+
+    final found = <DiscoveredNetworkPrinter>[];
+    var cursor = 0;
+    Future<void> worker() async {
+      while (cursor < targets.length) {
+        if (isCancelled != null && isCancelled()) return;
+        final idx = cursor++;
+        final t = targets[idx];
+        final latency = await _tcpProbe(t.host, port, probeTimeoutMs);
+        if (latency != null) {
+          found.add(
+            DiscoveredNetworkPrinter(
+              host: t.host,
+              port: port,
+              interfaceName: t.iface,
+              latencyMs: latency,
+            ),
+          );
+        }
+      }
+    }
+
+    final workerCount = concurrency < 1
+        ? 1
+        : (concurrency > targets.length ? targets.length : concurrency);
+    await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
+    found.sort((a, b) => a.host.compareTo(b.host));
+    return found;
   }
 
   Future<List<DevicePrinterDevice>> listBluetoothDevices() async {
@@ -311,8 +511,8 @@ String devicePrinterErrorText(Object error, {String language = 'pt'}) {
             : 'Ligação Bluetooth/USB não suportada nesta plataforma.';
       case 'UNSUPPORTED_USB':
         return en
-            ? 'Direct USB printing is not supported on iOS. Use LAN or a Bluetooth BLE printer.'
-            : 'USB direto não é suportado no iOS. Use LAN ou uma impressora Bluetooth BLE.';
+            ? 'Direct USB printing is not supported on iOS. Use LAN, Wi-Fi or a Bluetooth BLE printer.'
+            : 'USB direto não é suportado no iOS. Use LAN, Wi-Fi ou uma impressora Bluetooth BLE.';
       case 'UNSUPPORTED_BLUETOOTH':
         return en
             ? 'Bluetooth printing is not available on this device.'

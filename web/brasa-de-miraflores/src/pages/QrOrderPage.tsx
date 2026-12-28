@@ -47,6 +47,7 @@ export function QrOrderPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const requestSeq = useRef(0);
+  const menuSessionRef = useRef('');
 
   const session = context?.session ?? null;
   const sessionId = session?.id ?? '';
@@ -69,11 +70,20 @@ export function QrOrderPage() {
       setContext(ctx);
       setError('');
       if (ctx.session) {
-        try {
-          const nextMenu = await getPublicMenu(restaurantId, 'dine_in');
-          if (seq === requestSeq.current) setMenu(nextMenu);
-        } catch {
-          if (seq === requestSeq.current) setMenu(null);
+        const menuKey = `${restaurantId}:${ctx.session.id}`;
+        if (menuSessionRef.current !== menuKey) {
+          try {
+            const nextMenu = await getPublicMenu(restaurantId, 'dine_in');
+            if (seq === requestSeq.current) {
+              setMenu(nextMenu);
+              menuSessionRef.current = menuKey;
+            }
+          } catch {
+            if (seq === requestSeq.current) {
+              setMenu(null);
+              menuSessionRef.current = '';
+            }
+          }
         }
       }
     } catch (err) {
@@ -101,8 +111,70 @@ export function QrOrderPage() {
 
   useEffect(() => {
     if (!context?.requires_staff_open) return;
-    const timer = setInterval(() => void load(false), 5000);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    let pending = false;
+
+    const hidden = () =>
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+    function schedule() {
+      if (cancelled || inFlight || hidden()) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void poll();
+      }, 5000);
+    }
+
+    async function poll() {
+      if (cancelled) return;
+      if (inFlight) {
+        pending = true;
+        return;
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      inFlight = true;
+      try {
+        await load(false);
+      } finally {
+        inFlight = false;
+      }
+      if (cancelled) return;
+      if (pending) {
+        pending = false;
+        void poll();
+        return;
+      }
+      schedule();
+    }
+
+    function onVisibilityChange() {
+      if (hidden()) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        return;
+      }
+      void poll();
+    }
+
+    schedule();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [context?.requires_staff_open, load]);
 
   useEffect(() => {

@@ -4,7 +4,7 @@ import 'package:pos_core/pos_core.dart';
 /// Fast, text-only menu workspace with pinned search, station filter,
 /// horizontal category rail (with subcategory support), and live cart
 /// quantity badges + inline quick steppers directly on product cards.
-class WaiterMenuView extends StatelessWidget {
+class WaiterMenuView extends StatefulWidget {
   const WaiterMenuView({
     super.key,
     required this.compact,
@@ -47,6 +47,122 @@ class WaiterMenuView extends StatelessWidget {
   final Widget? footer;
 
   @override
+  State<WaiterMenuView> createState() => _WaiterMenuViewState();
+}
+
+class _WaiterMenuViewState extends State<WaiterMenuView> {
+  bool get compact => widget.compact;
+  bool get loadingMenu => widget.loadingMenu;
+  String? get menuError => widget.menuError;
+  Map<String, dynamic>? get activeMenu => widget.activeMenu;
+  bool get offline => widget.offline;
+  TextEditingController get searchController => widget.searchController;
+  String get search => widget.search;
+  String? get categoryId => widget.categoryId;
+  String get stationFilter => widget.stationFilter;
+  Map<String, int> get basketQtyByProduct => widget.basketQtyByProduct;
+  Set<String> get hasPlainBasketItemByProduct =>
+      widget.hasPlainBasketItemByProduct;
+  VoidCallback get onRetryMenu => widget.onRetryMenu;
+  ValueChanged<String> get onSearchChanged => widget.onSearchChanged;
+  ValueChanged<String?> get onCategoryChanged => widget.onCategoryChanged;
+  ValueChanged<String> get onStationFilterChanged =>
+      widget.onStationFilterChanged;
+  ValueChanged<Map<String, dynamic>> get onTapProduct => widget.onTapProduct;
+  ValueChanged<String> get onDecrementPlainProduct =>
+      widget.onDecrementPlainProduct;
+  Widget? get footer => widget.footer;
+
+  Map<String, dynamic>? _menuRef;
+  List<Map<String, dynamic>> _allProducts = const [];
+  List<Map<String, dynamic>> _allCategories = const [];
+  List<Map<String, dynamic>> _topCategories = const [];
+  Map<String, Set<String>> _subIdsByParent = const {};
+  Map<String, int> _categoryCounts = const {};
+  bool _hasKitchen = false;
+  bool _hasBar = false;
+
+  Map<String, dynamic>? _filterMenuRef;
+  String _filterCategory = '';
+  String _filterStation = '';
+  String _filterQuery = '';
+  List<Map<String, dynamic>> _filteredProducts = const [];
+
+  bool _matchesCategory(Map<String, dynamic> p, String catId) {
+    if (catId.isEmpty) return true;
+    final pcid = jsonString(p, 'category_id');
+    if (pcid == catId) return true;
+    final children = _subIdsByParent[catId];
+    return children != null && children.contains(pcid);
+  }
+
+  void _ensureMenuDerived(Map<String, dynamic> menu) {
+    if (identical(menu, _menuRef)) return;
+    _menuRef = menu;
+    _allProducts = jsonMapList(menu['products'])
+        .where((p) => p['archived_at'] == null && jsonBool(p, 'enabled', true))
+        .toList();
+    _hasKitchen = _allProducts.any(
+      (p) => jsonString(p, 'station', 'kitchen') != 'bar',
+    );
+    _hasBar = _allProducts.any((p) => jsonString(p, 'station') == 'bar');
+    _allCategories = jsonMapList(menu['categories']);
+    _topCategories = _allCategories
+        .where((c) => jsonString(c, 'parent_id').isEmpty)
+        .toList();
+    final subIds = <String, Set<String>>{};
+    for (final c in _allCategories) {
+      final pid = jsonString(c, 'parent_id');
+      if (pid.isNotEmpty) {
+        subIds.putIfAbsent(pid, () => <String>{}).add(jsonString(c, 'id'));
+      }
+    }
+    _subIdsByParent = subIds;
+    final counts = <String, int>{};
+    for (final c in _allCategories) {
+      final id = jsonString(c, 'id');
+      counts[id] = _allProducts.where((p) => _matchesCategory(p, id)).length;
+    }
+    _categoryCounts = counts;
+    _filterMenuRef = null;
+  }
+
+  List<Map<String, dynamic>> _filteredFor(String selectedCat, String query) {
+    if (identical(_menuRef, _filterMenuRef) &&
+        selectedCat == _filterCategory &&
+        stationFilter == _filterStation &&
+        query == _filterQuery) {
+      return _filteredProducts;
+    }
+    _filterMenuRef = _menuRef;
+    _filterCategory = selectedCat;
+    _filterStation = stationFilter;
+    _filterQuery = query;
+    _filteredProducts =
+        _allProducts.where((p) {
+          if (stationFilter.isNotEmpty &&
+              jsonString(p, 'station', 'kitchen') != stationFilter) {
+            return false;
+          }
+          if (!_matchesCategory(p, selectedCat)) return false;
+          if (query.isNotEmpty) {
+            final hay =
+                '${jsonString(p, 'name_pt')} ${jsonString(p, 'name_en')}'
+                    .toLowerCase();
+            if (!hay.contains(query)) return false;
+          }
+          return true;
+        }).toList()..sort(
+          (a, b) =>
+              jsonString(a, 'name_pt').compareTo(jsonString(b, 'name_pt')),
+        );
+    return _filteredProducts;
+  }
+
+  int _countForCategory(String catId) =>
+      catId.isEmpty ? _allProducts.length : (_categoryCounts[catId] ?? 0);
+
+  @override
   Widget build(BuildContext context) {
     if (loadingMenu) {
       return const Center(child: PosLoadingIndicator());
@@ -70,19 +186,11 @@ class WaiterMenuView extends StatelessWidget {
       );
     }
 
-    final allProducts = jsonMapList(menu['products'])
-        .where((p) => p['archived_at'] == null && jsonBool(p, 'enabled', true))
-        .toList();
-    final hasKitchen = allProducts.any(
-      (p) => jsonString(p, 'station', 'kitchen') != 'bar',
-    );
-    final hasBar = allProducts.any((p) => jsonString(p, 'station') == 'bar');
-    final showStationFilter = hasKitchen && hasBar;
-
-    final allCategories = jsonMapList(menu['categories']);
-    final topCategories = allCategories
-        .where((c) => jsonString(c, 'parent_id').isEmpty)
-        .toList();
+    _ensureMenuDerived(menu);
+    final allProducts = _allProducts;
+    final showStationFilter = _hasKitchen && _hasBar;
+    final allCategories = _allCategories;
+    final topCategories = _topCategories;
     final selectedCat = categoryId ?? '';
     // Determine active parent for subcategory display.
     String activeParentId = '';
@@ -100,43 +208,11 @@ class WaiterMenuView extends StatelessWidget {
         : allCategories
               .where((c) => jsonString(c, 'parent_id') == activeParentId)
               .toList();
-    final subIdsByParent = <String, Set<String>>{};
-    for (final c in allCategories) {
-      final pid = jsonString(c, 'parent_id');
-      if (pid.isNotEmpty) {
-        subIdsByParent.putIfAbsent(pid, () => <String>{}).add(jsonString(c, 'id'));
-      }
-    }
-
-    bool matchesCategory(Map<String, dynamic> p, String catId) {
-      if (catId.isEmpty) return true;
-      final pcid = jsonString(p, 'category_id');
-      if (pcid == catId) return true;
-      final children = subIdsByParent[catId];
-      return children != null && children.contains(pcid);
-    }
 
     final q = search.trim().toLowerCase();
-    final filtered = allProducts.where((p) {
-      if (stationFilter.isNotEmpty &&
-          jsonString(p, 'station', 'kitchen') != stationFilter) {
-        return false;
-      }
-      if (!matchesCategory(p, selectedCat)) return false;
-      if (q.isNotEmpty) {
-        final hay =
-            '${jsonString(p, 'name_pt')} ${jsonString(p, 'name_en')}'
-                .toLowerCase();
-        if (!hay.contains(q)) return false;
-      }
-      return true;
-    }).toList()
-      ..sort(
-        (a, b) => jsonString(a, 'name_pt').compareTo(jsonString(b, 'name_pt')),
-      );
+    final filtered = _filteredFor(selectedCat, q);
 
-    int countForCategory(String catId) =>
-        allProducts.where((p) => matchesCategory(p, catId)).length;
+    int countForCategory(String catId) => _countForCategory(catId);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -166,7 +242,10 @@ class WaiterMenuView extends StatelessWidget {
                           color: PosColors.darkNavy,
                         ),
                         decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                          ),
                           hintText: 'Pesquisar produto…',
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
@@ -177,7 +256,10 @@ class WaiterMenuView extends StatelessWidget {
                               ? null
                               : IconButton(
                                   tooltip: 'Limpar pesquisa',
-                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
                                   onPressed: () {
                                     searchController.clear();
                                     onSearchChanged('');
@@ -323,17 +405,13 @@ class WaiterMenuView extends StatelessWidget {
                               : (c.maxWidth >= 900
                                     ? 4
                                     : (c.maxWidth >= 600 ? 3 : 2));
-                          final w =
-                              (c.maxWidth - spacing * (cols - 1)) / cols;
+                          final w = (c.maxWidth - spacing * (cols - 1)) / cols;
                           return Wrap(
                             spacing: spacing,
                             runSpacing: spacing,
                             children: [
                               for (final p in filtered)
-                                SizedBox(
-                                  width: w,
-                                  child: _productCard(p),
-                                ),
+                                SizedBox(width: w, child: _productCard(p)),
                             ],
                           );
                         },

@@ -174,17 +174,18 @@ func itemDTO(item sqlc.OrderItem, mods []sqlc.OrderItemModifier) orderItemDTO {
 	}
 }
 
-func (s *server) orderDTOFor(ctx context.Context, q *sqlc.Queries, order sqlc.Order) (orderDTO, error) {
-	items, err := q.ListOrderItemsByOrder(ctx, order.ID)
-	if err != nil {
-		return orderDTO{}, err
-	}
-	mods, err := q.ListOrderItemModifiersByOrder(ctx, order.ID)
-	if err != nil {
-		return orderDTO{}, err
-	}
+func orderDTOWithItems(order sqlc.Order, items []sqlc.OrderItem, mods []sqlc.OrderItemModifier) orderDTO {
+	sortedItems := append([]sqlc.OrderItem(nil), items...)
+	sort.Slice(sortedItems, func(i, j int) bool {
+		if !sortedItems[i].CreatedAt.Equal(sortedItems[j].CreatedAt) {
+			return sortedItems[i].CreatedAt.Before(sortedItems[j].CreatedAt)
+		}
+		return sortedItems[i].ID.String() < sortedItems[j].ID.String()
+	})
+	sortedMods := append([]sqlc.OrderItemModifier(nil), mods...)
+	sort.Slice(sortedMods, func(i, j int) bool { return sortedMods[i].ID.String() < sortedMods[j].ID.String() })
 	modsByItem := map[uuid.UUID][]sqlc.OrderItemModifier{}
-	for _, m := range mods {
+	for _, m := range sortedMods {
 		modsByItem[m.OrderItemID] = append(modsByItem[m.OrderItemID], m)
 	}
 	dto := orderDTO{
@@ -197,13 +198,209 @@ func (s *server) orderDTOFor(ctx context.Context, q *sqlc.Queries, order sqlc.Or
 		SubmissionID: order.SubmissionID.String(),
 		PickupNumber: order.PickupNumber,
 		Notes:        order.Notes,
-		Items:        make([]orderItemDTO, 0, len(items)),
+		Items:        make([]orderItemDTO, 0, len(sortedItems)),
 		CreatedAt:    order.CreatedAt,
 		UpdatedAt:    order.UpdatedAt,
 	}
-	for _, it := range items {
+	for _, it := range sortedItems {
 		dto.Items = append(dto.Items, itemDTO(it, modsByItem[it.ID]))
 	}
+	return dto
+}
+
+type orderBillInfo struct {
+	ID         uuid.UUID
+	TotalCents int64
+	PaidCents  int64
+}
+
+func loadOrderItemsAndModifiers(ctx context.Context, q *sqlc.Queries, orderIDs []uuid.UUID) (map[uuid.UUID][]sqlc.OrderItem, map[uuid.UUID][]sqlc.OrderItemModifier, error) {
+	itemsByOrder := make(map[uuid.UUID][]sqlc.OrderItem, len(orderIDs))
+	modsByOrder := make(map[uuid.UUID][]sqlc.OrderItemModifier, len(orderIDs))
+	if len(orderIDs) == 0 {
+		return itemsByOrder, modsByOrder, nil
+	}
+	items, err := q.ListOrderItemsByOrders(ctx, orderIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, it := range items {
+		itemsByOrder[it.OrderID] = append(itemsByOrder[it.OrderID], it)
+	}
+	mods, err := q.ListOrderItemModifiersByOrders(ctx, orderIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, m := range mods {
+		modsByOrder[m.OrderID] = append(modsByOrder[m.OrderID], sqlc.OrderItemModifier{
+			ID:                   m.ID,
+			OrderItemID:          m.OrderItemID,
+			ModifierOptionID:     m.ModifierOptionID,
+			GroupNamePt:          m.GroupNamePt,
+			GroupNameEn:          m.GroupNameEn,
+			OptionNamePt:         m.OptionNamePt,
+			OptionNameEn:         m.OptionNameEn,
+			PriceAdjustmentCents: m.PriceAdjustmentCents,
+		})
+	}
+	return itemsByOrder, modsByOrder, nil
+}
+
+func loadOrderDTOs(ctx context.Context, q *sqlc.Queries, orders []sqlc.Order) ([]orderDTO, error) {
+	if len(orders) == 0 {
+		return []orderDTO{}, nil
+	}
+	orderIDs := make([]uuid.UUID, 0, len(orders))
+	nonSessionOrderIDs := make([]uuid.UUID, 0, len(orders))
+	seenSessions := map[uuid.UUID]bool{}
+	sessionIDsPlain := make([]uuid.UUID, 0, len(orders))
+	for _, o := range orders {
+		orderIDs = append(orderIDs, o.ID)
+		if o.SessionID.Valid {
+			sid := uuid.UUID(o.SessionID.Bytes)
+			if !seenSessions[sid] {
+				seenSessions[sid] = true
+				sessionIDsPlain = append(sessionIDsPlain, sid)
+			}
+		} else {
+			nonSessionOrderIDs = append(nonSessionOrderIDs, o.ID)
+		}
+	}
+	itemsByOrder, modsByOrder, err := loadOrderItemsAndModifiers(ctx, q, orderIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	// Resolve bills with the same precedence as orderDTOFor: open bill for the
+	// order's session, then the merged target session's open bill, then the
+	// latest non-cancelled bill containing the order. Non-session orders only
+	// use their open bill.
+	openBySession := map[uuid.UUID]uuid.UUID{}
+	if len(sessionIDsPlain) > 0 {
+		rows, err := q.ListOpenBillIDsBySessions(ctx, sessionIDsPlain)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if row.SessionID.Valid {
+				if _, exists := openBySession[uuid.UUID(row.SessionID.Bytes)]; !exists {
+					openBySession[uuid.UUID(row.SessionID.Bytes)] = row.BillID
+				}
+			}
+		}
+	}
+	billByOrder := map[uuid.UUID]uuid.UUID{}
+	resolvedSessions := map[uuid.UUID]bool{}
+	for sid, billID := range openBySession {
+		resolvedSessions[sid] = billID != uuid.Nil
+	}
+	var unresolvedSessionIDs []uuid.UUID
+	seenUnresolved := map[uuid.UUID]bool{}
+	for _, sid := range sessionIDsPlain {
+		if !resolvedSessions[sid] && !seenUnresolved[sid] {
+			seenUnresolved[sid] = true
+			unresolvedSessionIDs = append(unresolvedSessionIDs, sid)
+		}
+	}
+	sessionTargets := map[uuid.UUID]uuid.UUID{}
+	if len(unresolvedSessionIDs) > 0 {
+		targetRows, err := q.ListMergedSessionTargets(ctx, unresolvedSessionIDs)
+		if err != nil {
+			return nil, err
+		}
+		targetIDs := make([]uuid.UUID, 0, len(targetRows))
+		seenTargets := map[uuid.UUID]bool{}
+		for _, row := range targetRows {
+			if row.MergedIntoSessionID.Valid {
+				target := uuid.UUID(row.MergedIntoSessionID.Bytes)
+				sessionTargets[row.ID] = target
+				if !seenTargets[target] && !resolvedSessions[target] {
+					seenTargets[target] = true
+					targetIDs = append(targetIDs, target)
+				}
+			}
+		}
+		if len(targetIDs) > 0 {
+			targetBills, err := q.ListOpenBillIDsBySessions(ctx, targetIDs)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range targetBills {
+				if row.SessionID.Valid {
+					sid := uuid.UUID(row.SessionID.Bytes)
+					if _, exists := openBySession[sid]; !exists {
+						openBySession[sid] = row.BillID
+					}
+				}
+			}
+		}
+	}
+	var unresolvedOrderIDs []uuid.UUID
+	for _, o := range orders {
+		if !o.SessionID.Valid {
+			continue
+		}
+		sid := uuid.UUID(o.SessionID.Bytes)
+		if billID, ok := openBySession[sid]; ok && billID != uuid.Nil {
+			billByOrder[o.ID] = billID
+			continue
+		}
+		if target, ok := sessionTargets[sid]; ok {
+			if billID, ok := openBySession[target]; ok && billID != uuid.Nil {
+				billByOrder[o.ID] = billID
+				continue
+			}
+		}
+		unresolvedOrderIDs = append(unresolvedOrderIDs, o.ID)
+	}
+	if len(unresolvedOrderIDs) > 0 {
+		rows, err := q.ListOrderBillsContainingOrders(ctx, unresolvedOrderIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if row.OrderID.Valid {
+				billByOrder[uuid.UUID(row.OrderID.Bytes)] = row.BillID
+			}
+		}
+	}
+	if len(nonSessionOrderIDs) > 0 {
+		rows, err := q.ListOpenBillsByOrders(ctx, nonSessionOrderIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if row.OrderID.Valid {
+				oid := uuid.UUID(row.OrderID.Bytes)
+				if _, exists := billByOrder[oid]; !exists {
+					billByOrder[oid] = row.BillID
+				}
+			}
+		}
+	}
+
+	out := make([]orderDTO, 0, len(orders))
+	for _, order := range orders {
+		dto := orderDTOWithItems(order, itemsByOrder[order.ID], modsByOrder[order.ID])
+		if billID, ok := billByOrder[order.ID]; ok && billID != uuid.Nil {
+			id := billID.String()
+			dto.BillID = &id
+		}
+		out = append(out, dto)
+	}
+	return out, nil
+}
+
+func (s *server) orderDTOFor(ctx context.Context, q *sqlc.Queries, order sqlc.Order) (orderDTO, error) {
+	items, err := q.ListOrderItemsByOrder(ctx, order.ID)
+	if err != nil {
+		return orderDTO{}, err
+	}
+	mods, err := q.ListOrderItemModifiersByOrder(ctx, order.ID)
+	if err != nil {
+		return orderDTO{}, err
+	}
+	dto := orderDTOWithItems(order, items, mods)
 	var bill sqlc.Bill
 	var billErr error
 	if order.SessionID.Valid {
@@ -235,7 +432,7 @@ func (s *server) sessionDetail(ctx context.Context, q *sqlc.Queries, session sql
 	if err != nil {
 		return sessionDetailDTO{}, err
 	}
-	orders, err := q.ListOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
+	orders, err := q.ListOrdersBySessionWithMerged(ctx, session.ID)
 	if err != nil {
 		return sessionDetailDTO{}, err
 	}
@@ -269,13 +466,11 @@ func (s *server) sessionDetail(ctx context.Context, q *sqlc.Queries, session sql
 			OrderCount: int(m.OrderCount),
 		})
 	}
-	for _, o := range orders {
-		dto, err := s.orderDTOFor(ctx, q, o)
-		if err != nil {
-			return sessionDetailDTO{}, err
-		}
-		detail.Orders = append(detail.Orders, dto)
+	batchOrders, err := loadOrderDTOs(ctx, q, orders)
+	if err != nil {
+		return sessionDetailDTO{}, err
 	}
+	detail.Orders = append(detail.Orders, batchOrders...)
 	bill, err := q.GetOpenBillBySession(ctx, pgtype.UUID{Bytes: session.ID, Valid: true})
 	if err == nil {
 		billDTO, err := s.billDetailDTO(ctx, q, bill)
@@ -390,6 +585,17 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 	if err != nil {
 		return nil, errUnprocessable("restaurant not found")
 	}
+	return resolveOrderItemsForRestaurant(ctx, q, rest, orderType, inputs)
+}
+
+func resolveOrderItemsForRestaurant(ctx context.Context, q *sqlc.Queries, rest sqlc.Restaurant, orderType string, inputs []orderItemInput) ([]pricedItem, error) {
+	if len(inputs) == 0 {
+		return nil, errUnprocessable("at least one item is required")
+	}
+	if len(inputs) > 100 {
+		return nil, errUnprocessable("an order can contain at most 100 items")
+	}
+	restID := rest.ID
 	loc := restaurantLocation(rest)
 	now := time.Now()
 	productIDs := make([]uuid.UUID, len(inputs))
@@ -417,15 +623,75 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 	sort.Slice(uniqueIDs, func(i, j int) bool { return uniqueIDs[i].String() < uniqueIDs[j].String() })
 	prelocked := make(map[uuid.UUID]sqlc.Product, len(uniqueIDs))
 	lockErrs := make(map[uuid.UUID]error)
-	for _, id := range uniqueIDs {
-		p, err := q.GetProductForUpdate(ctx, id)
+	lockedIDs := make([]uuid.UUID, 0, len(uniqueIDs))
+	if len(uniqueIDs) > 0 {
+		productRows, err := q.GetProductsForUpdateBatch(ctx, uniqueIDs)
 		if err != nil {
-			lockErrs[id] = err
+			return nil, errInternal(err)
+		}
+		for _, p := range productRows {
+			prelocked[p.ID] = p
+		}
+		for _, id := range uniqueIDs {
+			if _, ok := prelocked[id]; !ok {
+				lockErrs[id] = pgx.ErrNoRows
+			} else {
+				lockedIDs = append(lockedIDs, id)
+			}
+		}
+	}
+	assignedByProduct := make(map[uuid.UUID][]sqlc.ListModifierGroupsForProductRow, len(lockedIDs))
+	if len(lockedIDs) > 0 {
+		groupRows, err := q.ListModifierGroupsForProducts(ctx, lockedIDs)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+		for _, g := range groupRows {
+			assignedByProduct[g.ProductID] = append(assignedByProduct[g.ProductID], sqlc.ListModifierGroupsForProductRow{
+				ID: g.ID, RestaurantID: g.RestaurantID, NamePt: g.NamePt, NameEn: g.NameEn,
+				Required: g.Required, MinSelections: g.MinSelections, MaxSelections: g.MaxSelections,
+				SortOrder: g.SortOrder, ArchivedAt: g.ArchivedAt, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt,
+			})
+		}
+	}
+	menus := make(map[uuid.UUID]sqlc.Menu, 1)
+	menuErrs := make(map[uuid.UUID]error, 1)
+	allOptions := make(map[uuid.UUID]sqlc.GetModifierOptionWithGroupRow)
+	var optionFetchErr error
+	optionIDs := make([]uuid.UUID, 0)
+	seenOptionIDs := make(map[uuid.UUID]struct{})
+	for _, in := range inputs {
+		for _, raw := range in.ModifierOptionIDs {
+			optID, parseErr := uuid.Parse(strings.TrimSpace(raw))
+			if parseErr != nil {
+				continue
+			}
+			if _, ok := seenOptionIDs[optID]; ok {
+				continue
+			}
+			seenOptionIDs[optID] = struct{}{}
+			optionIDs = append(optionIDs, optID)
+		}
+	}
+	if len(optionIDs) > 0 {
+		rows, fetchErr := q.GetModifierOptionsWithGroup(ctx, optionIDs)
+		if fetchErr != nil {
+			optionFetchErr = fetchErr
 		} else {
-			prelocked[id] = p
+			for _, r := range rows {
+				allOptions[r.ID] = sqlc.GetModifierOptionWithGroupRow{
+					ID: r.ID, GroupID: r.GroupID, NamePt: r.NamePt, NameEn: r.NameEn,
+					PriceAdjustmentCents: r.PriceAdjustmentCents, SortOrder: r.SortOrder,
+					ArchivedAt: r.ArchivedAt, CreatedAt: r.CreatedAt,
+					GroupNamePt: r.GroupNamePt, GroupNameEn: r.GroupNameEn,
+					RestaurantID: r.RestaurantID, Required: r.Required,
+					MinSelections: r.MinSelections, MaxSelections: r.MaxSelections,
+				}
+			}
 		}
 	}
 	out := make([]pricedItem, 0, len(inputs))
+	var err error
 	for idx, in := range inputs {
 		label := fmt.Sprintf("items[%d]", idx)
 		productID := productIDs[idx]
@@ -434,7 +700,19 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 			return nil, errUnprocessable(label + ": product not found")
 		}
 		liveProduct := prelocked[productID]
-		menu, err := q.GetMenu(ctx, liveProduct.MenuID)
+		menu, menuCached := menus[liveProduct.MenuID]
+		if !menuCached {
+			if cachedErr, failed := menuErrs[liveProduct.MenuID]; failed {
+				err = cachedErr
+			} else {
+				menu, err = q.GetMenu(ctx, liveProduct.MenuID)
+				if err != nil {
+					menuErrs[liveProduct.MenuID] = err
+				} else {
+					menus[liveProduct.MenuID] = menu
+				}
+			}
+		}
 		if err != nil || menu.RestaurantID != restID {
 			return nil, errUnprocessable(label + ": product does not belong to this restaurant")
 		}
@@ -474,10 +752,7 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 		selected := map[string]bool{}
 		perGroup := map[uuid.UUID]int{}
 		resolved := make([]resolvedOption, 0, len(in.ModifierOptionIDs))
-		assignedGroups, err := q.ListModifierGroupsForProduct(ctx, productID)
-		if err != nil {
-			return nil, errInternal(err)
-		}
+		assignedGroups := assignedByProduct[productID]
 		assigned := map[uuid.UUID]sqlc.ListModifierGroupsForProductRow{}
 		for _, g := range assignedGroups {
 			assigned[g.ID] = g
@@ -491,8 +766,8 @@ func resolveOrderItems(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, o
 				return nil, errUnprocessable(label + ": modifier option selected more than once")
 			}
 			selected[optID.String()] = true
-			row, err := q.GetModifierOptionWithGroup(ctx, optID)
-			if err != nil {
+			row, ok := allOptions[optID]
+			if optionFetchErr != nil || !ok {
 				return nil, errUnprocessable(label + ": modifier option not found")
 			}
 			group, ok := assigned[row.GroupID]
@@ -547,6 +822,150 @@ func modifiersText(mods []sqlc.OrderItemModifier) string {
 		parts = append(parts, part)
 	}
 	return strings.Join(parts, "; ")
+}
+
+type orderItemBatchInput struct {
+	ID             string   `json:"id"`
+	OrderID        string   `json:"order_id"`
+	ProductID      *string  `json:"product_id"`
+	ProductNamePt  string   `json:"product_name_pt"`
+	ProductNameEn  string   `json:"product_name_en"`
+	UnitPriceCents int64    `json:"unit_price_cents"`
+	VatRateBps     int32    `json:"vat_rate_bps"`
+	Quantity       int32    `json:"quantity"`
+	Course         string   `json:"course"`
+	Station        string   `json:"station"`
+	Allergens      []string `json:"allergens"`
+	Dietary        []string `json:"dietary"`
+	Notes          string   `json:"notes"`
+	LineTotalCents int64    `json:"line_total_cents"`
+	PrepMinutes    int32    `json:"prep_minutes"`
+}
+
+type orderModifierBatchInput struct {
+	ID                   string  `json:"id"`
+	OrderItemID          string  `json:"order_item_id"`
+	ModifierOptionID     *string `json:"modifier_option_id"`
+	GroupNamePt          string  `json:"group_name_pt"`
+	GroupNameEn          string  `json:"group_name_en"`
+	OptionNamePt         string  `json:"option_name_pt"`
+	OptionNameEn         string  `json:"option_name_en"`
+	PriceAdjustmentCents int64   `json:"price_adjustment_cents"`
+}
+
+type billItemBatchInput struct {
+	BillID         string  `json:"bill_id"`
+	OrderID        string  `json:"order_id"`
+	OrderItemID    string  `json:"order_item_id"`
+	ProductID      *string `json:"product_id"`
+	NamePt         string  `json:"name_pt"`
+	NameEn         string  `json:"name_en"`
+	Quantity       int32   `json:"quantity"`
+	UnitPriceCents int64   `json:"unit_price_cents"`
+	LineTotalCents int64   `json:"line_total_cents"`
+	VatRateBps     int32   `json:"vat_rate_bps"`
+	VatCents       int64   `json:"vat_cents"`
+	Station        string  `json:"station"`
+	Course         string  `json:"course"`
+	ModifiersText  string  `json:"modifiers_text"`
+}
+
+func insertPricedOrderItems(ctx context.Context, q *sqlc.Queries, orderID uuid.UUID, priced []pricedItem) ([]sqlc.OrderItem, []sqlc.OrderItemModifier, error) {
+	if len(priced) == 0 {
+		return []sqlc.OrderItem{}, []sqlc.OrderItemModifier{}, nil
+	}
+	itemRows := make([]orderItemBatchInput, 0, len(priced))
+	itemIDs := make([]uuid.UUID, 0, len(priced))
+	modRows := make([]orderModifierBatchInput, 0)
+	modIDs := make([]uuid.UUID, 0)
+	for _, p := range priced {
+		itemID := uuid.New()
+		itemIDs = append(itemIDs, itemID)
+		allergens := p.product.Allergens
+		if allergens == nil {
+			allergens = []string{}
+		}
+		dietary := p.product.Dietary
+		if dietary == nil {
+			dietary = []string{}
+		}
+		itemRows = append(itemRows, orderItemBatchInput{
+			ID: itemID.String(), OrderID: orderID.String(), ProductID: optionalUUIDPtr(pgtype.UUID{Bytes: p.product.ID, Valid: true}),
+			ProductNamePt: p.product.NamePt, ProductNameEn: p.product.NameEn, UnitPriceCents: p.unitPrice,
+			VatRateBps: p.product.VatRateBps, Quantity: int32(p.input.Quantity), Course: p.course,
+			Station: p.product.Station, Allergens: allergens, Dietary: dietary, Notes: p.notes,
+			LineTotalCents: p.lineTotal, PrepMinutes: p.product.PrepMinutes,
+		})
+		for _, m := range p.modifiers {
+			modID := uuid.New()
+			modIDs = append(modIDs, modID)
+			modRows = append(modRows, orderModifierBatchInput{
+				ID: modID.String(), OrderItemID: itemID.String(), ModifierOptionID: optionalUUIDPtr(m.persistedOptionID),
+				GroupNamePt: m.row.GroupNamePt, GroupNameEn: m.row.GroupNameEn, OptionNamePt: m.row.NamePt,
+				OptionNameEn: m.row.NameEn, PriceAdjustmentCents: m.row.PriceAdjustmentCents,
+			})
+		}
+	}
+	itemPayload, err := json.Marshal(itemRows)
+	if err != nil {
+		return nil, nil, err
+	}
+	insertedItems, err := q.InsertOrderItemsBatch(ctx, itemPayload)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(insertedItems) != len(itemRows) {
+		return nil, nil, fmt.Errorf("inserted %d order items, expected %d", len(insertedItems), len(itemRows))
+	}
+	itemsByID := make(map[uuid.UUID]sqlc.OrderItem, len(insertedItems))
+	for _, item := range insertedItems {
+		itemsByID[item.ID] = item
+	}
+	orderedItems := make([]sqlc.OrderItem, 0, len(itemIDs))
+	for _, id := range itemIDs {
+		item, ok := itemsByID[id]
+		if !ok {
+			return nil, nil, fmt.Errorf("inserted order item %s missing from result", id)
+		}
+		orderedItems = append(orderedItems, item)
+	}
+	orderedMods := []sqlc.OrderItemModifier{}
+	if len(modRows) > 0 {
+		modPayload, err := json.Marshal(modRows)
+		if err != nil {
+			return nil, nil, err
+		}
+		insertedMods, err := q.InsertOrderItemModifiersBatch(ctx, modPayload)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(insertedMods) != len(modRows) {
+			return nil, nil, fmt.Errorf("inserted %d order item modifiers, expected %d", len(insertedMods), len(modRows))
+		}
+		modsByID := make(map[uuid.UUID]sqlc.OrderItemModifier, len(insertedMods))
+		for _, mod := range insertedMods {
+			modsByID[mod.ID] = mod
+		}
+		for _, id := range modIDs {
+			mod, ok := modsByID[id]
+			if !ok {
+				return nil, nil, fmt.Errorf("inserted order item modifier %s missing from result", id)
+			}
+			orderedMods = append(orderedMods, mod)
+		}
+	}
+	return orderedItems, orderedMods, nil
+}
+
+func insertBillItemsBatch(ctx context.Context, q *sqlc.Queries, rows []billItemBatchInput) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	payload, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return q.InsertBillItemsBatch(ctx, payload)
 }
 
 func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid.UUID, body orderBody) (orderDTO, []pendingEvent, error) {
@@ -615,6 +1034,9 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 	}
 
 	var created sqlc.Order
+	var createdItems []sqlc.OrderItem
+	var createdMods []sqlc.OrderItemModifier
+	var responseDTO *orderDTO
 	var events []pendingEvent
 	txErr := s.tx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
 		// Serialize duplicate submissions arriving concurrently.
@@ -650,7 +1072,9 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 				}
 			}
 		} else {
-			if _, err := tx.Exec(ctx, "SELECT id FROM restaurants WHERE id = $1 FOR UPDATE", restID); err != nil {
+			// Serialize pickup numbers without a restaurants row lock, which would
+			// deadlock against order_events' foreign-key check under concurrency.
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", "pickup-seq:"+restID.String()); err != nil {
 				return err
 			}
 			next, err := q.NextPickupNumber(ctx, restID)
@@ -659,7 +1083,7 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 			}
 			pickup = &next
 		}
-		priced, err := resolveOrderItems(ctx, q, restID, orderType, body.Items)
+		priced, err := resolveOrderItemsForRestaurant(ctx, q, rest, orderType, body.Items)
 		if err != nil {
 			return err
 		}
@@ -668,7 +1092,7 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 		var sessionUUID pgtype.UUID
 		tableLabel := ""
 		if orderType == "dine_in" {
-			count, err := q.CountOrdersBySessionWithMerged(ctx, pgtype.UUID{Bytes: currentSession.ID, Valid: true})
+			count, err := q.CountOrdersBySessionWithMerged(ctx, currentSession.ID)
 			if err != nil {
 				return err
 			}
@@ -698,12 +1122,14 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 		created = order
 
 		var bill sqlc.Bill
+		newBill := false
 		if orderType == "dine_in" {
 			bill, err = q.GetOpenBillBySession(ctx, sessionUUID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				bill, err = q.CreateBill(ctx, sqlc.CreateBillParams{
 					RestaurantID: restID, SessionID: sessionUUID, Type: "dine_in",
 				})
+				newBill = true
 			}
 			if err != nil {
 				return err
@@ -715,64 +1141,31 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 			if err != nil {
 				return err
 			}
+			newBill = true
 		}
 
+		createdItems, createdMods, err = insertPricedOrderItems(ctx, q, order.ID, priced)
+		if err != nil {
+			return err
+		}
+		modsByItem := map[uuid.UUID][]sqlc.OrderItemModifier{}
+		for _, m := range createdMods {
+			modsByItem[m.OrderItemID] = append(modsByItem[m.OrderItemID], m)
+		}
 		stationItems := map[string][]printItemInput{}
 		stationOrder := []string{}
-		for _, p := range priced {
-			item, err := q.CreateOrderItem(ctx, sqlc.CreateOrderItemParams{
-				OrderID:        order.ID,
-				ProductID:      pgtype.UUID{Bytes: p.product.ID, Valid: true},
-				ProductNamePt:  p.product.NamePt,
-				ProductNameEn:  p.product.NameEn,
-				UnitPriceCents: p.unitPrice,
-				VatRateBps:     p.product.VatRateBps,
-				Quantity:       int32(p.input.Quantity),
-				Course:         p.course,
-				Station:        p.product.Station,
-				Allergens:      p.product.Allergens,
-				Dietary:        p.product.Dietary,
-				Notes:          p.notes,
-				LineTotalCents: p.lineTotal,
-				PrepMinutes:    p.product.PrepMinutes,
+		billItems := make([]billItemBatchInput, 0, len(priced))
+		for i, p := range priced {
+			item := createdItems[i]
+			modRows := modsByItem[item.ID]
+			billItems = append(billItems, billItemBatchInput{
+				BillID: bill.ID.String(), OrderID: order.ID.String(), OrderItemID: item.ID.String(),
+				ProductID: optionalUUIDPtr(pgtype.UUID{Bytes: p.product.ID, Valid: true}),
+				NamePt:    p.product.NamePt, NameEn: p.product.NameEn, Quantity: int32(p.input.Quantity),
+				UnitPriceCents: p.unitPrice, LineTotalCents: p.lineTotal, VatRateBps: p.product.VatRateBps,
+				VatCents: money.VatIncluded(p.lineTotal, p.product.VatRateBps), Station: p.product.Station,
+				Course: p.course, ModifiersText: modifiersText(modRows),
 			})
-			if err != nil {
-				return err
-			}
-			modRows := make([]sqlc.OrderItemModifier, 0, len(p.modifiers))
-			for _, m := range p.modifiers {
-				row, err := q.CreateOrderItemModifier(ctx, sqlc.CreateOrderItemModifierParams{
-					OrderItemID:          item.ID,
-					ModifierOptionID:     m.persistedOptionID,
-					GroupNamePt:          m.row.GroupNamePt,
-					GroupNameEn:          m.row.GroupNameEn,
-					OptionNamePt:         m.row.NamePt,
-					OptionNameEn:         m.row.NameEn,
-					PriceAdjustmentCents: m.row.PriceAdjustmentCents,
-				})
-				if err != nil {
-					return err
-				}
-				modRows = append(modRows, row)
-			}
-			if _, err := q.CreateBillItem(ctx, sqlc.CreateBillItemParams{
-				BillID:         bill.ID,
-				OrderID:        pgtype.UUID{Bytes: order.ID, Valid: true},
-				OrderItemID:    pgtype.UUID{Bytes: item.ID, Valid: true},
-				ProductID:      pgtype.UUID{Bytes: p.product.ID, Valid: true},
-				NamePt:         p.product.NamePt,
-				NameEn:         p.product.NameEn,
-				Quantity:       int32(p.input.Quantity),
-				UnitPriceCents: p.unitPrice,
-				LineTotalCents: p.lineTotal,
-				VatRateBps:     p.product.VatRateBps,
-				VatCents:       money.VatIncluded(p.lineTotal, p.product.VatRateBps),
-				Station:        p.product.Station,
-				Course:         p.course,
-				ModifiersText:  modifiersText(modRows),
-			}); err != nil {
-				return err
-			}
 			if _, ok := stationItems[p.product.Station]; !ok {
 				stationOrder = append(stationOrder, p.product.Station)
 			}
@@ -793,12 +1186,39 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 				Allergens: p.product.Allergens,
 			})
 		}
-		for _, station := range stationOrder {
-			if _, err := createKdsTicketForStation(ctx, q, restID, order.ID, station); err != nil {
+		if err := insertBillItemsBatch(ctx, q, billItems); err != nil {
+			return err
+		}
+		if len(stationOrder) > 0 {
+			stationSettings, err := loadStationSettingsMap(ctx, q, restID)
+			if err != nil {
 				return err
 			}
+			for _, station := range stationOrder {
+				if _, err := createKdsTicketForStationWithSetting(ctx, q, restID, order.ID, station, stationSettings[station]); err != nil {
+					return err
+				}
+			}
 		}
-		if _, err := s.recomputeBill(ctx, q, bill.ID); err != nil {
+		if newBill {
+			var subtotal int64
+			entries := make([]billItemLike, 0, len(priced))
+			for _, p := range priced {
+				subtotal += p.lineTotal
+				entries = append(entries, billItemLike{rate: p.product.VatRateBps, line: p.lineTotal})
+			}
+			var vatTotal int64
+			for _, line := range computeVatBreakdownFrom(entries, subtotal) {
+				vatTotal += line.VatCents
+			}
+			bill, err = q.UpdateBillTotals(ctx, sqlc.UpdateBillTotalsParams{
+				ID: bill.ID, SubtotalCents: subtotal, DiscountCents: 0,
+				VatCents: vatTotal, TotalCents: subtotal, PaidCents: 0,
+			})
+			if err != nil {
+				return err
+			}
+		} else if _, err := s.recomputeBill(ctx, q, bill.ID); err != nil {
 			return err
 		}
 		if err := s.enqueueOrderPrintJobs(ctx, q, rest, order, tableLabel, stationOrder, stationItems, user.UserID); err != nil {
@@ -816,6 +1236,10 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 		}); err != nil {
 			return err
 		}
+		dto := orderDTOWithItems(order, createdItems, createdMods)
+		billID := bill.ID.String()
+		dto.BillID = &billID
+		responseDTO = &dto
 		return nil
 	})
 	if txErr != nil {
@@ -825,11 +1249,99 @@ func (s *server) submitOrder(ctx context.Context, user *authContext, restID uuid
 		}
 		return orderDTO{}, nil, mapDBError(txErr, "")
 	}
+	if responseDTO != nil {
+		return *responseDTO, events, nil
+	}
 	dto, err := s.orderDTOFor(ctx, s.q, created)
 	if err != nil {
 		return orderDTO{}, nil, errInternal(err)
 	}
 	return dto, events, nil
+}
+
+func (s *server) floorData(ctx context.Context, q *sqlc.Queries, rest sqlc.Restaurant) (floorDTO, error) {
+	restID := rest.ID
+	zones, err := q.ListZonesByRestaurant(ctx, restID)
+	if err != nil {
+		return floorDTO{}, err
+	}
+	tables, err := q.ListTablesByRestaurant(ctx, restID)
+	if err != nil {
+		return floorDTO{}, err
+	}
+	sessions, err := q.ListActiveSessionsByRestaurant(ctx, restID)
+	if err != nil {
+		return floorDTO{}, err
+	}
+	sessionByTable := map[uuid.UUID]sqlc.ListActiveSessionsByRestaurantRow{}
+	for _, sess := range sessions {
+		sessionByTable[sess.TableID] = sess
+	}
+	mergedSessions, err := q.ListMergedSessionsByRestaurant(ctx, restID)
+	if err != nil {
+		return floorDTO{}, err
+	}
+	mergedByTable := map[uuid.UUID]sqlc.ListMergedSessionsByRestaurantRow{}
+	for _, merged := range mergedSessions {
+		mergedByTable[merged.TableID] = merged
+	}
+	billBySession := map[uuid.UUID]sqlc.Bill{}
+	if len(sessions) > 0 {
+		openBills, err := q.ListOpenBillsByRestaurantSessions(ctx, restID)
+		if err != nil {
+			return floorDTO{}, err
+		}
+		for _, bill := range openBills {
+			if bill.SessionID.Valid {
+				billBySession[uuid.UUID(bill.SessionID.Bytes)] = bill
+			}
+		}
+	}
+	baseURL := s.customerBaseURLFor(rest.Name)
+	tablesByZone := map[uuid.UUID][]floorTableDTO{}
+	for _, t := range tables {
+		ft := floorTableDTO{tableDTO: s.toTableDTOWithBaseURL(t, baseURL), Status: "free"}
+		if t.Disabled {
+			ft.Status = "disabled"
+		} else if sess, ok := sessionByTable[t.ID]; ok {
+			ft.Status = sess.Status
+			if sess.Status == "open" {
+				ft.Status = "occupied"
+			}
+			id := sess.ID.String()
+			ft.SessionID = &id
+			ft.GuestCount = int(sess.GuestCount)
+			opened := sess.OpenedAt
+			ft.OpenedAt = &opened
+			if bill, ok := billBySession[sess.ID]; ok {
+				bid := bill.ID.String()
+				ft.BillID = &bid
+				ft.BillTotalCents = bill.TotalCents
+				ft.BillPaidCents = bill.PaidCents
+			}
+		} else if merged, ok := mergedByTable[t.ID]; ok {
+			ft.Status = "merged"
+			ft.MergedIntoSessionID = optionalUUIDPtr(merged.MergedIntoSessionID)
+			ft.MergedIntoTableLabel = merged.MergedIntoTableLabel
+			ft.GuestCount = int(merged.GuestCount)
+		}
+		tablesByZone[t.ZoneID] = append(tablesByZone[t.ZoneID], ft)
+	}
+	out := floorDTO{
+		RestaurantID: restID.String(),
+		GeneratedAt:  time.Now().UTC(),
+		Zones:        make([]floorZoneDTO, 0, len(zones)),
+	}
+	for _, z := range zones {
+		list := tablesByZone[z.ID]
+		if list == nil {
+			list = []floorTableDTO{}
+		}
+		out.Zones = append(out.Zones, floorZoneDTO{
+			ID: z.ID.String(), Name: z.Name, SortOrder: int(z.SortOrder), Tables: list,
+		})
+	}
+	return out, nil
 }
 
 func (s *server) registerOrders(h huma.API) {
@@ -1104,75 +1616,13 @@ func (s *server) registerOrders(h huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.authorizeRestaurant(ctx, user, restID); err != nil {
+		rest, err := s.authorizeRestaurant(ctx, user, restID)
+		if err != nil {
 			return nil, err
 		}
-		zones, err := s.q.ListZonesByRestaurant(ctx, restID)
+		out, err := s.floorData(ctx, s.q, *rest)
 		if err != nil {
 			return nil, errInternal(err)
-		}
-		tables, err := s.q.ListTablesByRestaurant(ctx, restID)
-		if err != nil {
-			return nil, errInternal(err)
-		}
-		sessions, err := s.q.ListActiveSessionsByRestaurant(ctx, restID)
-		if err != nil {
-			return nil, errInternal(err)
-		}
-		sessionByTable := map[uuid.UUID]sqlc.ListActiveSessionsByRestaurantRow{}
-		for _, sess := range sessions {
-			sessionByTable[sess.TableID] = sess
-		}
-		mergedSessions, err := s.q.ListMergedSessionsByRestaurant(ctx, restID)
-		if err != nil {
-			return nil, errInternal(err)
-		}
-		mergedByTable := map[uuid.UUID]sqlc.ListMergedSessionsByRestaurantRow{}
-		for _, merged := range mergedSessions {
-			mergedByTable[merged.TableID] = merged
-		}
-		tablesByZone := map[uuid.UUID][]floorTableDTO{}
-		for _, t := range tables {
-			ft := floorTableDTO{tableDTO: s.toTableDTO(ctx, s.q, t), Status: "free"}
-			if t.Disabled {
-				ft.Status = "disabled"
-			} else if sess, ok := sessionByTable[t.ID]; ok {
-				ft.Status = sess.Status
-				if sess.Status == "open" {
-					ft.Status = "occupied"
-				}
-				id := sess.ID.String()
-				ft.SessionID = &id
-				ft.GuestCount = int(sess.GuestCount)
-				opened := sess.OpenedAt
-				ft.OpenedAt = &opened
-				if bill, err := s.q.GetOpenBillBySession(ctx, pgtype.UUID{Bytes: sess.ID, Valid: true}); err == nil {
-					bid := bill.ID.String()
-					ft.BillID = &bid
-					ft.BillTotalCents = bill.TotalCents
-					ft.BillPaidCents = bill.PaidCents
-				}
-			} else if merged, ok := mergedByTable[t.ID]; ok {
-				ft.Status = "merged"
-				ft.MergedIntoSessionID = optionalUUIDPtr(merged.MergedIntoSessionID)
-				ft.MergedIntoTableLabel = merged.MergedIntoTableLabel
-				ft.GuestCount = int(merged.GuestCount)
-			}
-			tablesByZone[t.ZoneID] = append(tablesByZone[t.ZoneID], ft)
-		}
-		out := floorDTO{
-			RestaurantID: restID.String(),
-			GeneratedAt:  time.Now().UTC(),
-			Zones:        make([]floorZoneDTO, 0, len(zones)),
-		}
-		for _, z := range zones {
-			list := tablesByZone[z.ID]
-			if list == nil {
-				list = []floorTableDTO{}
-			}
-			out.Zones = append(out.Zones, floorZoneDTO{
-				ID: z.ID.String(), Name: z.Name, SortOrder: int(z.SortOrder), Tables: list,
-			})
 		}
 		return &struct{ Body floorDTO }{Body: out}, nil
 	})

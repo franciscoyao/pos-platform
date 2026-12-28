@@ -1,14 +1,31 @@
-# POS Platform
+# POS Platform v2
 
-Private repository: https://github.com/franciscoyao/pos-platform
+Private repository: https://github.com/franciscoyao/pos-platform-v2
 
-Clone with `git clone https://github.com/franciscoyao/pos-platform.git` and follow [docs/getting-started.md](docs/getting-started.md).
+Clone with `git clone https://github.com/franciscoyao/pos-platform-v2.git` and follow [docs/getting-started.md](docs/getting-started.md).
+
+This is the optimized continuation of `franciscoyao/pos-platform` (v1).
 
 Multi-restaurant point-of-sale platform: Go API + PostgreSQL 18 + Caddy + Docker Compose, with Flutter Admin and Staff apps sharing `pos_core` and two independent React + Vite + TypeScript + Tailwind customer websites (Brasa de Miraflores and Brasa Quente). All payments happen in-store; real business data is entered through the Flutter Admin app.
 
+## Performance and reliability (v2)
+
+All existing API contracts and response formats, database data and business rules, UI design/navigation, offline recovery, real-time synchronization, order/payment/VAT/discount/refund/reservation/printing/KDS workflows, and compatibility with deployed apps are preserved.
+
+Measured on ephemeral synthetic localhost test stacks only — no production data was used; full methodology and limitations are in [docs/performance-baseline.md](docs/performance-baseline.md) and [docs/performance-report.md](docs/performance-report.md):
+
+- Batched N+1 database paths across public restaurants, menus, floor, sessions, order writes/resolution, bills, shifts, reports and printing jobs. Examples: public restaurants SQL calls `13 → 7`; session detail `21 → 17`; public takeaway submission `32 → 27`; dine-in order submission `45 → 41`; shift list `~150 → 4` calls for 58 shifts.
+- Removed the bill-list per-bill order/table lookup: the 20-restaurant simulation's sustained SQL statements per request fell `20.51 → 11.14`, p95 latency `5,142.97 → 568.17 ms`, and p99 latency `6,372.58 → 773.20 ms`.
+- Added additive hot-path indexes in migration `00024_hot_path_indexes.sql` and removed the takeaway/order-event row-lock deadlock using the existing per-restaurant advisory-lock pattern.
+- Added negotiated JSON/problem-JSON gzip compression, reducing measured response payload `-89.2%` while preserving identity responses and WebSocket upgrades.
+- Exposed optional `DB_MAX_CONNS` (default `32`) to cap PostgreSQL connections.
+- Reduced cashier client requests `-9.4%` and payload `-38.1%`; reduced Flutter KDS rebuild churn; reduced React Home transfer by `-30.0%` (Miraflores) and `-7.1%` (Brasa Quente).
+- Final 20-restaurant simulation across `normal`, `busy_lunch`, `busy_dinner`, `spike` and `sustained`: zero errors, zero deadlocks, zero rolled-back transactions and zero unexpected WebSocket reconnects. `normal` and `busy_lunch` were healthy; `busy_dinner`, `spike` and `sustained` remained functionally correct but degraded under high history/payload volume and a saturated single-process load generator.
+- Speed is improved where queries/requests were reduced; several sub-millisecond microbenchmark differences are noise, response formats are unchanged, and heavy-scenario comfort still requires validation on the target Ryzen 5 7600 / 32 GB server with a non-saturating distributed generator.
+
 ## Current status
 
-- **Backend:** Go 1.27 API (Chi + Huma), PostgreSQL 18 + pgx v5.14.1 + sqlc, embedded Goose migrations (`00001`–`00023`), OpenAPI 3.1 (128 `/api/v1` paths), WebSocket live updates, health endpoint and structured production logs.
+- **Backend:** Go 1.27 API (Chi + Huma), PostgreSQL 18 + pgx v5.14.1 + sqlc, embedded Goose migrations (`00001`–`00024`), OpenAPI 3.1 (128 `/api/v1` paths), WebSocket live updates, health endpoint and structured production logs.
 - **Admin app:** first-time setup, login, live dashboard, restaurant/website content and schedules, current live menus, tables and QR exports, reservations, staff accounts and roles, printers and print-job review, shifts, and settled-only reports with CSV/XLSX export. Owner/manager terminal modes are built in: **Sala & Caixa** (waiter, cashier, online takeaway), **Cozinha** and **Bar** KDS.
 - **Staff app:** email + PIN login for operational roles only (`waiter`, `cashier`, `kitchen`, `bar` and dedicated `kiosk`; owner/manager accounts are rejected and use Admin). Targets Android, iOS, macOS, Linux and Windows.
 - **Waiter POS:** Mesa/Takeaway-first ordering, table number lookup, additional rounds on an existing session, merge/separate tables by bill items without altering orders or KDS tickets, local drafts, server-priced totals, idempotent sends, and sent-item cancellation restricted to 3 minutes with an owner/manager PIN.
@@ -21,7 +38,7 @@ Intentionally outside scope: certified fiscal document issuance (see [docs/print
 
 ## Download prebuilt apps
 
-GitHub Releases provide downloadable builds for **POS Admin** and **POS Staff** with the deployed API base URL compiled in: https://github.com/franciscoyao/pos-platform/releases/latest
+Existing downloadable builds for **POS Admin** and **POS Staff** are published from the v1 repository: https://github.com/franciscoyao/pos-platform/releases/latest. This v2 repository includes the same release workflow (`.github/workflows/release-apps.yml`) for publishing future v2 builds with the deployed API base URL compiled in.
 
 - **POS Admin:** macOS, Windows, Linux
 - **POS Staff:** macOS, Windows, Linux, and Android APK
@@ -175,11 +192,14 @@ Data lives in the Docker named volume `pos-platform_pgdata`, so it survives `sto
 Use the following static checks, builds and health checks to verify changes locally:
 
 ```sh
-# Backend
+# Backend static checks
 cd backend && gofmt -l . && go build ./... && go vet ./...
 
+# Backend tests (ephemeral local Docker PostgreSQL, database pos_test)
+./scripts/test-integration.sh
+
 # Flutter
-cd apps/packages/pos_core && flutter analyze
+cd apps/packages/pos_core && flutter analyze && flutter test
 cd apps/pos_admin && flutter analyze && flutter build macos
 cd apps/pos_staff && flutter analyze && flutter build macos
 # Also available on matching toolchains: flutter build apk / flutter build ios --simulator
@@ -188,8 +208,13 @@ cd apps/pos_staff && flutter analyze && flutter build macos
 # Customer websites
 make customer-build
 # or individually:
-cd web/brasa-de-miraflores && npm run build
-cd web/brasa-quente && npm run build
+cd web/brasa-de-miraflores && npm test && npm run build
+cd web/brasa-quente && npm test && npm run build
+
+# Performance benchmarks (ephemeral localhost *_test databases; never production)
+./scripts/perf-baseline.sh
+./scripts/perf-frontend.sh
+./scripts/perf-simulation.sh
 
 # Stack health
 docker compose ps
@@ -267,7 +292,7 @@ pos-platform/
 ├── web/brasa-de-miraflores/  # Independent React customer website (served at /brasa-de-miraflores/)
 ├── web/brasa-quente/         # Independent React customer website (served at /brasa-quente/)
 ├── openapi/                  # Generated openapi.yaml + openapi.json (128 /api/v1 paths)
-├── scripts/                  # setup, start, stop, reset-db, generate, generate-dart-client, build-customer, site-pictures, import-profiles, backup/restore, deploy-prod, configure-urls, macos-open-pos-app, sign-notarize-macos-app
+├── scripts/                  # setup/start/stop, generate, build-customer, site-pictures, import-profiles, backup/restore, deploy-prod, configure-urls, macOS signing helpers, test-integration, perf-baseline/frontend/simulation
 ├── docs/
 │   ├── getting-started.md    # Step-by-step beginner guide
 │   ├── architecture.md       # How the pieces fit together
@@ -280,6 +305,8 @@ pos-platform/
 │   ├── macos-app-install.md  # Opening ad-hoc signed macOS releases (Gatekeeper helper)
 │   ├── macos-signing.md      # Apple ID vs Developer ID, signing, notarization, stapling and CI secrets
 │   ├── versions.md           # Pinned versions and verification environment
+│   ├── performance-baseline.md # Pre-optimization measurements and methodology
+│   ├── performance-report.md # Optimization results, tests, bottlenecks and real-hardware checklist
 │   └── design.md             # Palette, typography, spacing, components
 ├── deploy/
 │   ├── Caddyfile                  # HTTPS reverse proxy and static site routing
@@ -317,6 +344,8 @@ Pinned and recorded in [docs/versions.md](docs/versions.md): Go 1.27, Chi v5.5.0
 - [Oracle Cloud setup](docs/oracle-cloud-setup.md) — one-command URL/API configuration (`scripts/configure-urls.sh`), Oracle VM setup, DNS/firewall, deploy, verification, migration, app release, backups and troubleshooting
 - [Opening POS apps on macOS](docs/macos-app-install.md) — Gatekeeper workaround for ad-hoc signed releases
 - [macOS signing and notarization](docs/macos-signing.md) — free Apple ID vs paid Developer ID, certificate creation, notarytool, stapling, helper script and GitHub Actions secrets
+- [Performance baseline](docs/performance-baseline.md) — pre-optimization API, database, frontend and simulation methodology
+- [Performance report](docs/performance-report.md) — measured improvements, 20-restaurant simulation, hardware profile, remaining bottlenecks and real-hardware tests
 - [Versions](docs/versions.md) — pinned versions and verification environment
 - [Design](docs/design.md) — palette, typography, spacing, components and usage rules
 - [OpenAPI](openapi/README.md) — generated spec and how to refresh it and the Dart client

@@ -21,16 +21,19 @@ import (
 )
 
 type printerDTO struct {
-	ID           string    `json:"id"`
-	RestaurantID string    `json:"restaurant_id"`
-	Name         string    `json:"name"`
-	IpAddress    string    `json:"ip_address"`
-	Port         int       `json:"port"`
-	Station      string    `json:"station"`
-	PaperWidthMm int       `json:"paper_width_mm"`
-	Enabled      bool      `json:"enabled"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	RestaurantID   string    `json:"restaurant_id"`
+	Name           string    `json:"name"`
+	ConnectionType string    `json:"connection_type"`
+	IpAddress      string    `json:"ip_address"`
+	Port           int       `json:"port"`
+	DeviceAddress  string    `json:"device_address"`
+	DeviceName     string    `json:"device_name"`
+	Station        string    `json:"station"`
+	PaperWidthMm   int       `json:"paper_width_mm"`
+	Enabled        bool      `json:"enabled"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type printJobDTO struct {
@@ -54,25 +57,35 @@ type printJobDTO struct {
 
 type claimedPrintJobDTO struct {
 	printJobDTO
-	PayloadBase64 string `json:"payload_base64"`
-	PrinterIP     string `json:"printer_ip"`
-	PrinterPort   int    `json:"printer_port"`
-	PaperWidthMm  int    `json:"paper_width_mm"`
-	PrinterName   string `json:"printer_name"`
+	PayloadBase64         string `json:"payload_base64"`
+	PrinterConnectionType string `json:"printer_connection_type"`
+	PrinterIP             string `json:"printer_ip"`
+	PrinterPort           int    `json:"printer_port"`
+	PrinterDeviceAddress  string `json:"printer_device_address"`
+	PrinterDeviceName     string `json:"printer_device_name"`
+	PaperWidthMm          int    `json:"paper_width_mm"`
+	PrinterName           string `json:"printer_name"`
 }
 
 func toPrinterDTO(p sqlc.Printer) printerDTO {
+	connType := strings.ToLower(strings.TrimSpace(p.ConnectionType))
+	if connType == "" {
+		connType = "lan"
+	}
 	return printerDTO{
-		ID:           p.ID.String(),
-		RestaurantID: p.RestaurantID.String(),
-		Name:         p.Name,
-		IpAddress:    p.IpAddress,
-		Port:         int(p.Port),
-		Station:      p.Station,
-		PaperWidthMm: int(p.PaperWidthMm),
-		Enabled:      p.Enabled,
-		CreatedAt:    p.CreatedAt,
-		UpdatedAt:    p.UpdatedAt,
+		ID:             p.ID.String(),
+		RestaurantID:   p.RestaurantID.String(),
+		Name:           p.Name,
+		ConnectionType: connType,
+		IpAddress:      p.IpAddress,
+		Port:           int(p.Port),
+		DeviceAddress:  p.DeviceAddress,
+		DeviceName:     p.DeviceName,
+		Station:        p.Station,
+		PaperWidthMm:   int(p.PaperWidthMm),
+		Enabled:        p.Enabled,
+		CreatedAt:      p.CreatedAt,
+		UpdatedAt:      p.UpdatedAt,
 	}
 }
 
@@ -100,32 +113,28 @@ func toPrintJobDTO(j sqlc.PrintJob) printJobDTO {
 // createPrintJobIdempotent creates a print job, returning the existing job when
 // the idempotency key was already used. Safe across retries and reconnects.
 func (s *server) createPrintJobIdempotent(ctx context.Context, q *sqlc.Queries, params sqlc.CreatePrintJobParams) (sqlc.PrintJob, error) {
-	if strings.TrimSpace(params.IdempotencyKey) != "" {
-		existing, err := q.GetPrintJobByIdempotencyKey(ctx, params.IdempotencyKey)
-		if err == nil {
-			if existing.RestaurantID != params.RestaurantID {
-				return sqlc.PrintJob{}, errConflict("idempotency_key was already used for another restaurant.")
-			}
-			return existing, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return sqlc.PrintJob{}, err
-		}
+	if strings.TrimSpace(params.IdempotencyKey) == "" {
+		return q.CreatePrintJob(ctx, params)
 	}
-	job, err := q.CreatePrintJob(ctx, params)
+	row, err := q.CreatePrintJobIdempotent(ctx, sqlc.CreatePrintJobIdempotentParams{
+		RestaurantID: params.RestaurantID, PrinterID: params.PrinterID, Station: params.Station,
+		JobType: params.JobType, ReferenceID: params.ReferenceID, ReferenceLabel: params.ReferenceLabel,
+		ContentText: params.ContentText, Payload: params.Payload, IdempotencyKey: params.IdempotencyKey,
+		CreatedBy: params.CreatedBy,
+	})
 	if err != nil {
-		var pgErr interface{ SQLState() string }
-		if errors.As(err, &pgErr) && pgErr.SQLState() == "23505" && params.IdempotencyKey != "" {
-			if existing, getErr := q.GetPrintJobByIdempotencyKey(ctx, params.IdempotencyKey); getErr == nil {
-				if existing.RestaurantID != params.RestaurantID {
-					return sqlc.PrintJob{}, errConflict("idempotency_key was already used for another restaurant.")
-				}
-				return existing, nil
-			}
-		}
 		return sqlc.PrintJob{}, err
 	}
-	return job, nil
+	if row.RestaurantID != params.RestaurantID {
+		return sqlc.PrintJob{}, errConflict("idempotency_key was already used for another restaurant.")
+	}
+	return sqlc.PrintJob{
+		ID: row.ID, RestaurantID: row.RestaurantID, PrinterID: row.PrinterID, Station: row.Station,
+		JobType: row.JobType, ReferenceID: row.ReferenceID, ReferenceLabel: row.ReferenceLabel,
+		ContentText: row.ContentText, Payload: row.Payload, Status: row.Status, Attempts: row.Attempts,
+		LastError: row.LastError, LeaseExpiresAt: row.LeaseExpiresAt, PrintedAt: row.PrintedAt,
+		IdempotencyKey: row.IdempotencyKey, CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}, nil
 }
 
 type printItemInput struct {
@@ -217,28 +226,48 @@ func (s *server) enqueueOrderPrintJobsWithPolicy(
 ) error {
 	created := pgtype.UUID{Bytes: createdBy, Valid: createdBy != uuid.Nil}
 	orderRef := pgtype.UUID{Bytes: order.ID, Valid: true}
-	for _, station := range stationOrder {
-		setting, err := loadStationSetting(ctx, q, rest.ID, station)
-		if err != nil {
-			return err
+	settings, err := loadStationSettingsMap(ctx, q, rest.ID)
+	if err != nil {
+		return err
+	}
+	eligible := make([]string, 0, len(stationOrder)+1)
+	eligibleSet := make(map[string]bool, len(stationOrder)+1)
+	addEligible := func(station string) {
+		if eligibleSet[station] {
+			return
 		}
+		setting := settings[station]
 		if !setting.AutoPrint || (!setting.AutoReceive && !allowHeld) {
-			continue
+			return
 		}
-		printers, err := q.ListEnabledPrintersForStation(ctx, sqlc.ListEnabledPrintersForStationParams{
-			RestaurantID: rest.ID, Station: station,
-		})
-		if err != nil {
-			return err
-		}
-		if len(printers) == 0 {
+		eligibleSet[station] = true
+		eligible = append(eligible, station)
+	}
+	for _, station := range stationOrder {
+		addEligible(station)
+	}
+	if order.Type == "takeaway" {
+		addEligible("cashier")
+	}
+	if len(eligible) == 0 {
+		return nil
+	}
+	printers, err := q.ListEnabledPrintersForStations(ctx, sqlc.ListEnabledPrintersForStationsParams{
+		RestaurantID: rest.ID, Stations: eligible,
+	})
+	if err != nil {
+		return err
+	}
+	printersByStation := make(map[string][]sqlc.Printer, len(eligible))
+	for _, printer := range printers {
+		printersByStation[printer.Station] = append(printersByStation[printer.Station], printer)
+	}
+	for _, station := range stationOrder {
+		if !eligibleSet[station] {
 			continue
 		}
 		items := stationItems[station]
-		for _, printer := range printers {
-			if printer.Station != station {
-				continue
-			}
+		for _, printer := range printersByStation[station] {
 			ticket := printing.TicketPrint{
 				RestaurantName: rest.Name,
 				Station:        station,
@@ -278,22 +307,10 @@ func (s *server) enqueueOrderPrintJobsWithPolicy(
 			}
 		}
 	}
-	if order.Type != "takeaway" {
+	if order.Type != "takeaway" || !eligibleSet["cashier"] {
 		return nil
 	}
-	cashierSetting, err := loadStationSetting(ctx, q, rest.ID, "cashier")
-	if err != nil {
-		return err
-	}
-	if !cashierSetting.AutoPrint || (!cashierSetting.AutoReceive && !allowHeld) {
-		return nil
-	}
-	cashiers, err := q.ListEnabledPrintersForStation(ctx, sqlc.ListEnabledPrintersForStationParams{
-		RestaurantID: rest.ID, Station: "cashier",
-	})
-	if err != nil {
-		return err
-	}
+	cashiers := printersByStation["cashier"]
 	if len(cashiers) == 0 {
 		return nil
 	}
@@ -349,18 +366,61 @@ func (s *server) enqueueOrderPrintJobsWithPolicy(
 
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
 
-func validatePrinterFields(name, ipAddress string, port int, station string, paperWidth int) error {
+func printerTargetDescription(p sqlc.Printer) string {
+	switch strings.ToLower(strings.TrimSpace(p.ConnectionType)) {
+	case "wifi":
+		return fmt.Sprintf("Wi-Fi %s:%d", p.IpAddress, p.Port)
+	case "bluetooth":
+		if strings.TrimSpace(p.DeviceName) != "" {
+			return "Bluetooth " + p.DeviceName
+		}
+		return "Bluetooth " + p.DeviceAddress
+	case "usb":
+		return "USB " + p.DeviceName
+	default:
+		return fmt.Sprintf("LAN %s:%d", p.IpAddress, p.Port)
+	}
+}
+
+func normalizePrinterConnectionType(raw string) string {
+	ct := strings.ToLower(strings.TrimSpace(raw))
+	if ct == "" {
+		return "lan"
+	}
+	return ct
+}
+
+func validatePrinterFields(name, connectionType, ipAddress string, port int, deviceAddress, deviceName, station string, paperWidth int) error {
 	if strings.TrimSpace(name) == "" {
 		return errors.New("name is required")
 	}
 	if len([]rune(name)) > 80 {
 		return errors.New("name must be 80 characters or fewer")
 	}
-	if net.ParseIP(ipAddress) == nil && !hostnamePattern.MatchString(ipAddress) {
-		return errors.New("ip_address must be a valid IPv4 address or hostname")
-	}
-	if port < 1 || port > 65535 {
-		return errors.New("port must be between 1 and 65535")
+	switch connectionType {
+	case "lan", "wifi":
+		if net.ParseIP(ipAddress) == nil && !hostnamePattern.MatchString(ipAddress) {
+			return errors.New("ip_address must be a valid IPv4/IPv6 address or hostname")
+		}
+		if port < 1 || port > 65535 {
+			return errors.New("port must be between 1 and 65535")
+		}
+	case "bluetooth":
+		if strings.TrimSpace(deviceAddress) == "" {
+			return errors.New("device_address is required for bluetooth printers")
+		}
+		if port < 0 || port > 65535 {
+			return errors.New("port must be between 1 and 65535")
+		}
+	case "usb":
+		if strings.TrimSpace(deviceName) == "" {
+			return errors.New("device_name is required for usb printers")
+		}
+		if port < 0 || port > 65535 {
+			return errors.New("port must be between 1 and 65535")
+		}
+	default:
+		return errors.New("connection_type must be 'lan', 'wifi', 'bluetooth' or 'usb'")
 	}
 	if station != "kitchen" && station != "bar" && station != "cashier" {
 		return errors.New("station must be 'kitchen', 'bar' or 'cashier'")
@@ -407,18 +467,21 @@ func (s *server) registerPrinting(h huma.API) {
 		OperationID:   "createPrinter",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/restaurants/{restaurantId}/printers",
-		Summary:       "Configure an Epson TM-m30II compatible network printer",
+		Summary:       "Configure an ESC/POS printer (LAN, Wi-Fi, Bluetooth or USB)",
 		Tags:          []string{"printing"},
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, input *struct {
 		RestaurantID string `path:"restaurantId"`
 		Body         struct {
-			Name         string `json:"name"`
-			IpAddress    string `json:"ip_address"`
-			Port         int    `json:"port"`
-			Station      string `json:"station"`
-			PaperWidthMm int    `json:"paper_width_mm"`
-			Enabled      *bool  `json:"enabled"`
+			Name           string `json:"name"`
+			ConnectionType string `json:"connection_type"`
+			IpAddress      string `json:"ip_address"`
+			Port           int    `json:"port"`
+			DeviceAddress  string `json:"device_address"`
+			DeviceName     string `json:"device_name"`
+			Station        string `json:"station"`
+			PaperWidthMm   int    `json:"paper_width_mm"`
+			Enabled        *bool  `json:"enabled"`
 		}
 	}) (*struct{ Body printerDTO }, error) {
 		user, err := s.requireAuth(ctx)
@@ -431,7 +494,10 @@ func (s *server) registerPrinting(h huma.API) {
 		}
 		body := input.Body
 		body.Name = trimmed(body.Name)
+		body.ConnectionType = normalizePrinterConnectionType(body.ConnectionType)
 		body.IpAddress = trimmed(body.IpAddress)
+		body.DeviceAddress = trimmed(body.DeviceAddress)
+		body.DeviceName = trimmed(body.DeviceName)
 		body.Station = strings.ToLower(trimmed(body.Station))
 		if body.Port == 0 {
 			body.Port = 9100
@@ -439,7 +505,7 @@ func (s *server) registerPrinting(h huma.API) {
 		if body.PaperWidthMm == 0 {
 			body.PaperWidthMm = 80
 		}
-		if err := validatePrinterFields(body.Name, body.IpAddress, body.Port, body.Station, body.PaperWidthMm); err != nil {
+		if err := validatePrinterFields(body.Name, body.ConnectionType, body.IpAddress, body.Port, body.DeviceAddress, body.DeviceName, body.Station, body.PaperWidthMm); err != nil {
 			return nil, errUnprocessable(err.Error())
 		}
 		if _, err := s.authorizeRestaurant(ctx, user, restID, stationManageRoles(body.Station)...); err != nil {
@@ -450,13 +516,16 @@ func (s *server) registerPrinting(h huma.API) {
 			enabled = *body.Enabled
 		}
 		printer, err := s.q.CreatePrinter(ctx, sqlc.CreatePrinterParams{
-			RestaurantID: restID,
-			Name:         body.Name,
-			IpAddress:    body.IpAddress,
-			Port:         int32(body.Port),
-			Station:      body.Station,
-			PaperWidthMm: int32(body.PaperWidthMm),
-			Enabled:      enabled,
+			RestaurantID:   restID,
+			Name:           body.Name,
+			ConnectionType: body.ConnectionType,
+			IpAddress:      body.IpAddress,
+			Port:           int32(body.Port),
+			DeviceAddress:  body.DeviceAddress,
+			DeviceName:     body.DeviceName,
+			Station:        body.Station,
+			PaperWidthMm:   int32(body.PaperWidthMm),
+			Enabled:        enabled,
 		})
 		if err != nil {
 			return nil, mapDBError(err, "")
@@ -473,12 +542,15 @@ func (s *server) registerPrinting(h huma.API) {
 	}, func(ctx context.Context, input *struct {
 		PrinterID string `path:"printerId"`
 		Body      struct {
-			Name         string `json:"name"`
-			IpAddress    string `json:"ip_address"`
-			Port         int    `json:"port"`
-			Station      string `json:"station"`
-			PaperWidthMm int    `json:"paper_width_mm"`
-			Enabled      *bool  `json:"enabled"`
+			Name           string `json:"name"`
+			ConnectionType string `json:"connection_type"`
+			IpAddress      string `json:"ip_address"`
+			Port           int    `json:"port"`
+			DeviceAddress  string `json:"device_address"`
+			DeviceName     string `json:"device_name"`
+			Station        string `json:"station"`
+			PaperWidthMm   int    `json:"paper_width_mm"`
+			Enabled        *bool  `json:"enabled"`
 		}
 	}) (*struct{ Body printerDTO }, error) {
 		user, err := s.requireAuth(ctx)
@@ -495,7 +567,14 @@ func (s *server) registerPrinting(h huma.API) {
 		}
 		body := input.Body
 		body.Name = trimmed(body.Name)
+		if strings.TrimSpace(body.ConnectionType) == "" {
+			body.ConnectionType = normalizePrinterConnectionType(existing.ConnectionType)
+		} else {
+			body.ConnectionType = normalizePrinterConnectionType(body.ConnectionType)
+		}
 		body.IpAddress = trimmed(body.IpAddress)
+		body.DeviceAddress = trimmed(body.DeviceAddress)
+		body.DeviceName = trimmed(body.DeviceName)
 		body.Station = strings.ToLower(trimmed(body.Station))
 		if body.Port == 0 {
 			body.Port = 9100
@@ -503,7 +582,7 @@ func (s *server) registerPrinting(h huma.API) {
 		if body.PaperWidthMm == 0 {
 			body.PaperWidthMm = int(existing.PaperWidthMm)
 		}
-		if err := validatePrinterFields(body.Name, body.IpAddress, body.Port, body.Station, body.PaperWidthMm); err != nil {
+		if err := validatePrinterFields(body.Name, body.ConnectionType, body.IpAddress, body.Port, body.DeviceAddress, body.DeviceName, body.Station, body.PaperWidthMm); err != nil {
 			return nil, errUnprocessable(err.Error())
 		}
 		if _, err := s.authorizeRestaurant(ctx, user, existing.RestaurantID, stationManageRoles(existing.Station)...); err != nil {
@@ -519,13 +598,16 @@ func (s *server) registerPrinting(h huma.API) {
 			enabled = *body.Enabled
 		}
 		updated, err := s.q.UpdatePrinter(ctx, sqlc.UpdatePrinterParams{
-			ID:           printerID,
-			Name:         body.Name,
-			IpAddress:    body.IpAddress,
-			Port:         int32(body.Port),
-			Station:      body.Station,
-			PaperWidthMm: int32(body.PaperWidthMm),
-			Enabled:      enabled,
+			ID:             printerID,
+			Name:           body.Name,
+			ConnectionType: body.ConnectionType,
+			IpAddress:      body.IpAddress,
+			Port:           int32(body.Port),
+			DeviceAddress:  body.DeviceAddress,
+			DeviceName:     body.DeviceName,
+			Station:        body.Station,
+			PaperWidthMm:   int32(body.PaperWidthMm),
+			Enabled:        enabled,
 		})
 		if err != nil {
 			return nil, mapDBError(err, "printer not found")
@@ -640,7 +722,7 @@ func (s *server) registerPrinting(h huma.API) {
 			Station:        printer.Station,
 			JobType:        "test",
 			ReferenceLabel: "Página de teste - " + printer.Name,
-			ContentText:    "Página de teste para " + printer.Name + " (" + printer.IpAddress + ")",
+			ContentText:    "Página de teste para " + printer.Name + " (" + printerTargetDescription(printer) + ")",
 			Payload:        payload,
 			IdempotencyKey: key,
 			CreatedBy:      pgtype.UUID{Bytes: user.UserID, Valid: true},
@@ -752,8 +834,11 @@ func (s *server) registerPrinting(h huma.API) {
 		}
 		if job.PrinterID.Valid {
 			if printer, err := s.q.GetPrinter(ctx, uuid.UUID(job.PrinterID.Bytes)); err == nil {
+				claimed.PrinterConnectionType = normalizePrinterConnectionType(printer.ConnectionType)
 				claimed.PrinterIP = printer.IpAddress
 				claimed.PrinterPort = int(printer.Port)
+				claimed.PrinterDeviceAddress = printer.DeviceAddress
+				claimed.PrinterDeviceName = printer.DeviceName
 				claimed.PaperWidthMm = int(printer.PaperWidthMm)
 				claimed.PrinterName = printer.Name
 			}

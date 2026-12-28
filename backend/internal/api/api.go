@@ -158,6 +158,7 @@ func NewRouter(deps Deps) http.Handler {
 	router.Use(middleware.RealIP)
 	router.Use(requestLogger(deps.Logger))
 	router.Use(middleware.Recoverer)
+	router.Use(compressJSONResponses)
 	router.Use(authMiddleware(deps.Pool))
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "Not Found", "No route matches "+r.Method+" "+r.URL.Path)
@@ -165,6 +166,19 @@ func NewRouter(deps Deps) http.Handler {
 
 	RegisterRoutes(router, deps)
 	return router
+}
+
+func compressJSONResponses(next http.Handler) http.Handler {
+	compressed := middleware.Compress(5, "application/json", "application/problem+json")(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Keep WebSocket upgrade requests out of the compression writer so the
+		// handshake is served directly.
+		if r.Header.Get("Upgrade") != "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		compressed.ServeHTTP(w, r)
+	})
 }
 
 func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {

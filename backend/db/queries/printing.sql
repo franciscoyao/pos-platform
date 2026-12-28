@@ -1,6 +1,9 @@
 -- name: CreatePrinter :one
-INSERT INTO printers (restaurant_id, name, ip_address, port, station, paper_width_mm, enabled)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO printers (
+    restaurant_id, name, connection_type, ip_address, port,
+    device_address, device_name, station, paper_width_mm, enabled
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
 
 -- name: GetPrinter :one
@@ -13,7 +16,16 @@ ORDER BY station, name, id;
 
 -- name: UpdatePrinter :one
 UPDATE printers
-SET name = $2, ip_address = $3, port = $4, station = $5, paper_width_mm = $6, enabled = $7, updated_at = now()
+SET name = $2,
+    connection_type = $3,
+    ip_address = $4,
+    port = $5,
+    device_address = $6,
+    device_name = $7,
+    station = $8,
+    paper_width_mm = $9,
+    enabled = $10,
+    updated_at = now()
 WHERE id = $1
 RETURNING *;
 
@@ -128,3 +140,27 @@ SET status = $2,
     updated_at = now()
 WHERE id = $1 AND status IN ('failed', 'needs_review')
 RETURNING *;
+
+-- name: ListEnabledPrintersForStations :many
+SELECT * FROM printers
+WHERE restaurant_id = $1 AND station = ANY(sqlc.arg(stations)::text[]) AND enabled = TRUE
+ORDER BY station, created_at, id;
+
+-- name: CreatePrintJobIdempotent :one
+WITH inserted AS (
+    INSERT INTO print_jobs (
+        restaurant_id, printer_id, station, job_type, reference_id, reference_label,
+        content_text, payload, idempotency_key, created_by
+    ) VALUES (
+        sqlc.arg(restaurant_id), sqlc.arg(printer_id), sqlc.arg(station), sqlc.arg(job_type),
+        sqlc.arg(reference_id), sqlc.arg(reference_label), sqlc.arg(content_text), sqlc.arg(payload),
+        sqlc.arg(idempotency_key), sqlc.arg(created_by)
+    )
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING *
+)
+SELECT * FROM inserted
+UNION ALL
+SELECT * FROM print_jobs
+WHERE idempotency_key = sqlc.arg(idempotency_key)
+  AND NOT EXISTS (SELECT 1 FROM inserted);

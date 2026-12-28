@@ -205,8 +205,23 @@ class _PrintJobsPanelState extends State<PrintJobsPanel> {
               children: [
                 for (final p in _printers)
                   Chip(
-                    avatar: Icon(jsonBool(p, 'enabled') ? Icons.print : Icons.print_disabled, size: 16),
-                    label: Text('${jsonString(p, 'name')} · ${jsonString(p, 'ip_address')}:${jsonInt(p, 'port', 9100)} · ${jsonInt(p, 'paper_width_mm', 80)}mm${jsonBool(p, 'enabled') ? '' : ' (inativa)'}'),
+                    avatar: Icon(
+                      jsonBool(p, 'enabled')
+                          ? switch (parseDevicePrinterKind(
+                              jsonString(p, 'connection_type', 'lan'),
+                            )) {
+                              DevicePrinterKind.lan => Icons.lan_rounded,
+                              DevicePrinterKind.wifi => Icons.wifi_rounded,
+                              DevicePrinterKind.bluetooth =>
+                                Icons.bluetooth_rounded,
+                              DevicePrinterKind.usb => Icons.usb_rounded,
+                            }
+                          : Icons.print_disabled,
+                      size: 16,
+                    ),
+                    label: Text(
+                      '${jsonString(p, 'name')} · ${stationPrinterTargetLabel(p)} · ${jsonInt(p, 'paper_width_mm', 80)}mm${jsonBool(p, 'enabled') ? '' : ' (inativa)'}',
+                    ),
                   ),
               ],
             ),

@@ -12,6 +12,7 @@ import 'waiter/waiter_menu_view.dart';
 import 'waiter/waiter_models.dart';
 import 'waiter/waiter_sheets.dart';
 import 'waiter/waiter_ticket_panel.dart';
+import 'waiter/waiter_realtime.dart';
 
 class WaiterPage extends StatefulWidget {
   const WaiterPage({
@@ -21,12 +22,14 @@ class WaiterPage extends StatefulWidget {
     this.onLogout,
     this.localPrinterEnabled = false,
     this.printerService,
+    this.socketFactory,
   });
   final OpsSession session;
   final ApiConnectionMonitor monitor;
   final VoidCallback? onLogout;
   final bool localPrinterEnabled;
   final DevicePrinterService? printerService;
+  final WaiterSocketFactory? socketFactory;
 
   @override
   State<WaiterPage> createState() => _WaiterPageState();
@@ -65,7 +68,11 @@ class _WaiterPageState extends State<WaiterPage> {
 
   List<Map<String, dynamic>> _submissions = [];
   StreamSubscription<List<LocalDraft>>? _subs;
-  Timer? _floorTimer;
+  WaiterRealtime? _realtime;
+  final _floorGate = _LoaderGate();
+  final _sessionGate = _LoaderGate();
+  final _pendingQrGate = _LoaderGate();
+  final _reservationsGate = _LoaderGate();
   int _floorSeq = 0;
   int _sessionSeq = 0;
   int _pendingQrSeq = 0;
@@ -108,22 +115,65 @@ class _WaiterPageState extends State<WaiterPage> {
         });
       },
     );
+    _initRealtime();
     _reloadAll();
-    _floorTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || _loadingFloor) return;
-      if (widget.monitor.status != ApiConnectionStatus.online) return;
-      _loadFloor(silent: true);
-      _loadPendingQrOrders();
-      _loadReservations();
-      if (_sessionId != null && !_takeawayMode) {
-        _loadSessionDetail(silent: true);
-      }
-    });
+    _startRealtime();
+  }
+
+  void _initRealtime() {
+    _realtime = WaiterRealtime(
+      config: _api.config,
+      socketFactory:
+          widget.socketFactory ??
+          (uri) => PosSocket(
+            uri: uri,
+            reconnectDelay: const Duration(seconds: 2),
+            maxReconnectAttempts: 1000,
+          ),
+      selectedSessionId: () => _sessionId,
+      onRefresh: _handleRealtimeRefresh,
+    );
+  }
+
+  void _startRealtime() {
+    final rest = _restaurantId;
+    final realtime = _realtime;
+    if (realtime == null || rest == null) return;
+    unawaited(realtime.start(restaurantId: rest, token: _api.authToken));
+  }
+
+  void _restartRealtime() {
+    final realtime = _realtime;
+    if (realtime == null) return;
+    final rest = _restaurantId;
+    if (rest == null) {
+      unawaited(realtime.stop());
+      return;
+    }
+    unawaited(realtime.restart(restaurantId: rest, token: _api.authToken));
+  }
+
+  void _handleRealtimeRefresh(
+    WaiterRefreshSet refresh,
+    WaiterRefreshReason reason,
+  ) {
+    if (!mounted) return;
+    if (reason == WaiterRefreshReason.poll &&
+        widget.monitor.status != ApiConnectionStatus.online) {
+      return;
+    }
+    if (refresh.floor) unawaited(_loadFloor(silent: true));
+    if (refresh.session && _sessionId != null && !_takeawayMode) {
+      unawaited(_loadSessionDetail(silent: true));
+    }
+    if (refresh.pendingQr) unawaited(_loadPendingQrOrders());
+    if (refresh.reservations) unawaited(_loadReservations());
   }
 
   @override
   void dispose() {
-    _floorTimer?.cancel();
+    unawaited(_realtime?.dispose());
+    _realtime = null;
     _subs?.cancel();
     _tableNumberController.dispose();
     _searchController.dispose();
@@ -137,6 +187,7 @@ class _WaiterPageState extends State<WaiterPage> {
     _sessionSeq++;
     _pendingQrSeq++;
     _reservationsSeq++;
+    _restartRealtime();
     _cashierBillId = null;
     _floorFilter = 0;
     _categoryId = null;
@@ -161,7 +212,14 @@ class _WaiterPageState extends State<WaiterPage> {
     ]);
   }
 
-  Future<void> _loadReservations() async {
+  Future<void> _loadReservations() {
+    return _reservationsGate.run(
+      silent: true,
+      task: (_) => _performLoadReservations(),
+    );
+  }
+
+  Future<void> _performLoadReservations() async {
     final rest = _restaurantId;
     if (rest == null) return;
     final seq = ++_reservationsSeq;
@@ -253,7 +311,14 @@ class _WaiterPageState extends State<WaiterPage> {
     }
   }
 
-  Future<void> _loadPendingQrOrders() async {
+  Future<void> _loadPendingQrOrders() {
+    return _pendingQrGate.run(
+      silent: true,
+      task: (_) => _performLoadPendingQrOrders(),
+    );
+  }
+
+  Future<void> _performLoadPendingQrOrders() async {
     final rest = _restaurantId;
     if (rest == null) return;
     final seq = ++_pendingQrSeq;
@@ -272,7 +337,14 @@ class _WaiterPageState extends State<WaiterPage> {
     }
   }
 
-  Future<void> _loadFloor({bool silent = false}) async {
+  Future<void> _loadFloor({bool silent = false}) {
+    return _floorGate.run(
+      silent: silent,
+      task: (isSilent) => _performLoadFloor(silent: isSilent),
+    );
+  }
+
+  Future<void> _performLoadFloor({required bool silent}) async {
     final rest = _restaurantId;
     if (rest == null) return;
     final seq = ++_floorSeq;
@@ -747,7 +819,14 @@ class _WaiterPageState extends State<WaiterPage> {
     );
   }
 
-  Future<void> _loadSessionDetail({bool silent = false}) async {
+  Future<void> _loadSessionDetail({bool silent = false}) {
+    return _sessionGate.run(
+      silent: silent,
+      task: (isSilent) => _performLoadSessionDetail(silent: isSilent),
+    );
+  }
+
+  Future<void> _performLoadSessionDetail({required bool silent}) async {
     final id = _sessionId;
     if (id == null) return;
     final seq = ++_sessionSeq;
@@ -1592,8 +1671,16 @@ class _WaiterPageState extends State<WaiterPage> {
       context,
       initial: initial,
       service: _printerService,
-      restaurantName: jsonString(widget.session.selectedRestaurant ?? {}, 'name'),
+      restaurantName: jsonString(
+        widget.session.selectedRestaurant ?? {},
+        'name',
+      ),
       scopeLabel: 'Sala',
+      onRemove: () async {
+        await deleteDevicePrinterConfig(widget.session.database, prefKey);
+        if (!mounted) return;
+        showSnack(context, 'Impressora local removida.');
+      },
     );
     if (updated == null || !mounted) return;
     await saveDevicePrinterConfig(widget.session.database, prefKey, updated);
@@ -1646,6 +1733,7 @@ class _WaiterPageState extends State<WaiterPage> {
             selectedTab: _section - 1,
             selectedBillId: _cashierBillId,
             printerService: widget.printerService,
+            socketFactory: widget.socketFactory,
             onDataChanged: () {
               _loadFloor(silent: true);
               if (_sessionId != null) _loadSessionDetail();
@@ -2714,5 +2802,49 @@ class _WaiterPageState extends State<WaiterPage> {
         ],
       ),
     );
+  }
+}
+
+class _LoaderGate {
+  Future<void>? _active;
+  bool _queued = false;
+  bool _queuedSilent = true;
+  Completer<void>? _queuedCompleter;
+
+  Future<void> run({
+    required bool silent,
+    required Future<void> Function(bool silent) task,
+  }) {
+    if (_active != null) {
+      _queued = true;
+      _queuedSilent = _queuedSilent && silent;
+      return (_queuedCompleter ??= Completer<void>()).future;
+    }
+    final active = _run(silent, task);
+    _active = active;
+    return active;
+  }
+
+  Future<void> _run(
+    bool silent,
+    Future<void> Function(bool silent) task,
+  ) async {
+    var nextSilent = silent;
+    try {
+      while (true) {
+        _queued = false;
+        _queuedSilent = true;
+        await task(nextSilent);
+        if (!_queued) break;
+        nextSilent = _queuedSilent;
+      }
+    } finally {
+      _active = null;
+      final completer = _queuedCompleter;
+      _queuedCompleter = null;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 }

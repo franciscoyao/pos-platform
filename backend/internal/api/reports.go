@@ -187,6 +187,95 @@ func reportTs(t time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: t, Valid: true}
 }
 
+type restaurantReportRows struct {
+	billRows    []sqlc.ReportBillDailyTotalsForRestaurantsRow
+	paymentRows []sqlc.ReportPaymentDailyByMethodForRestaurantsRow
+	refundRows  []sqlc.ReportRefundDailyByMethodForRestaurantsRow
+	itemRows    []sqlc.ReportSettledBillItemsForRestaurantsRow
+	shiftRows   []sqlc.ReportShiftsForRestaurantsRow
+}
+
+func loadRestaurantReportRows(ctx context.Context, q *sqlc.Queries, restaurants []sqlc.Restaurant, fromDay, toDay time.Time, overrideLoc *time.Location) (map[uuid.UUID]*restaurantReportRows, error) {
+	out := make(map[uuid.UUID]*restaurantReportRows, len(restaurants))
+	if len(restaurants) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, 0, len(restaurants))
+	starts := make([]time.Time, 0, len(restaurants))
+	ends := make([]time.Time, 0, len(restaurants))
+	timezones := make([]string, 0, len(restaurants))
+	for _, rest := range restaurants {
+		boundaryLoc := restaurantLocation(rest)
+		groupTZ := rest.Timezone
+		if overrideLoc != nil {
+			boundaryLoc = overrideLoc
+			groupTZ = overrideLoc.String()
+		}
+		start, end := reportBoundsFor(fromDay, toDay, boundaryLoc)
+		ids = append(ids, rest.ID)
+		starts = append(starts, start)
+		ends = append(ends, end)
+		timezones = append(timezones, groupTZ)
+		out[rest.ID] = &restaurantReportRows{}
+	}
+	billRows, err := q.ReportBillDailyTotalsForRestaurants(ctx, sqlc.ReportBillDailyTotalsForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends, Timezones: timezones,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range billRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.billRows = append(data.billRows, row)
+		}
+	}
+	paymentRows, err := q.ReportPaymentDailyByMethodForRestaurants(ctx, sqlc.ReportPaymentDailyByMethodForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends, Timezones: timezones,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range paymentRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.paymentRows = append(data.paymentRows, row)
+		}
+	}
+	refundRows, err := q.ReportRefundDailyByMethodForRestaurants(ctx, sqlc.ReportRefundDailyByMethodForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends, Timezones: timezones,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range refundRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.refundRows = append(data.refundRows, row)
+		}
+	}
+	itemRows, err := q.ReportSettledBillItemsForRestaurants(ctx, sqlc.ReportSettledBillItemsForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range itemRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.itemRows = append(data.itemRows, row)
+		}
+	}
+	shiftRows, err := q.ReportShiftsForRestaurants(ctx, sqlc.ReportShiftsForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range shiftRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.shiftRows = append(data.shiftRows, row)
+		}
+	}
+	return out, nil
+}
+
 func (s *server) reportRestaurants(ctx context.Context, user *authContext, restaurantID string) ([]sqlc.Restaurant, error) {
 	if strings.TrimSpace(restaurantID) != "" {
 		id, err := parseUUID(restaurantID, "restaurantId")
@@ -339,24 +428,19 @@ func (s *server) registerReports(h huma.API) {
 		vatTotals := map[int32]*salesReportVatDTO{}
 		shifts := make([]salesReportShiftDTO, 0)
 
+		reportRows, err := loadRestaurantReportRows(ctx, s.q, restaurants, fromDay, toDay, overrideLoc)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+
 		for _, rest := range restaurants {
-			relLoc := restaurantLocation(rest)
-			boundaryLoc := relLoc
-			groupTZ := rest.Timezone
-			if overrideLoc != nil {
-				boundaryLoc = overrideLoc
-				groupTZ = overrideName
+			rows := reportRows[rest.ID]
+			if rows == nil {
+				rows = &restaurantReportRows{}
 			}
-			start, end := reportBoundsFor(fromDay, toDay, boundaryLoc)
 
 			var acc reportAccumulator
-			billRows, err := s.q.ReportBillDailyTotals(ctx, sqlc.ReportBillDailyTotalsParams{
-				Timezone: groupTZ, RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: reportTs(end),
-			})
-			if err != nil {
-				return nil, errInternal(err)
-			}
-			for _, row := range billRows {
+			for _, row := range rows.billRows {
 				acc.GrossSalesCents += row.GrossSalesCents
 				acc.DiscountCents += row.DiscountCents
 				acc.NetSalesCents += row.NetSalesCents
@@ -370,13 +454,7 @@ func (s *server) registerReports(h huma.API) {
 				day.PaidBills += row.PaidBills
 			}
 
-			paymentRows, err := s.q.ReportPaymentDailyByMethod(ctx, sqlc.ReportPaymentDailyByMethodParams{
-				Timezone: groupTZ, RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: reportTs(end),
-			})
-			if err != nil {
-				return nil, errInternal(err)
-			}
-			for _, row := range paymentRows {
+			for _, row := range rows.paymentRows {
 				acc.PaymentsCents += row.PaymentsCents
 				day := ensureDay(row.LocalDate)
 				day.PaymentsCents += row.PaymentsCents
@@ -384,13 +462,7 @@ func (s *server) registerReports(h huma.API) {
 				method.PaymentsCents += row.PaymentsCents
 			}
 
-			refundRows, err := s.q.ReportRefundDailyByMethod(ctx, sqlc.ReportRefundDailyByMethodParams{
-				Timezone: groupTZ, RestaurantID: rest.ID, RangeStart: start, RangeEnd: end,
-			})
-			if err != nil {
-				return nil, errInternal(err)
-			}
-			for _, row := range refundRows {
+			for _, row := range rows.refundRows {
 				acc.RefundsCents += row.RefundsCents
 				day := ensureDay(row.LocalDate)
 				day.RefundsCents += row.RefundsCents
@@ -398,18 +470,12 @@ func (s *server) registerReports(h huma.API) {
 				method.RefundsCents += row.RefundsCents
 			}
 
-			itemRows, err := s.q.ReportSettledBillItems(ctx, sqlc.ReportSettledBillItemsParams{
-				RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: reportTs(end),
-			})
-			if err != nil {
-				return nil, errInternal(err)
-			}
 			type billVatGroup struct {
 				total   int64
 				entries []billItemLike
 			}
 			byBill := map[uuid.UUID]*billVatGroup{}
-			for _, row := range itemRows {
+			for _, row := range rows.itemRows {
 				group := byBill[row.BillID]
 				if group == nil {
 					group = &billVatGroup{total: row.BillTotalCents}
@@ -429,13 +495,7 @@ func (s *server) registerReports(h huma.API) {
 				}
 			}
 
-			shiftRows, err := s.q.ReportShifts(ctx, sqlc.ReportShiftsParams{
-				RestaurantID: rest.ID, RangeStart: reportTs(start), RangeEnd: end,
-			})
-			if err != nil {
-				return nil, errInternal(err)
-			}
-			for _, row := range shiftRows {
+			for _, row := range rows.shiftRows {
 				expected := row.OpeningFloatCents + row.CashSalesCents - row.CashRefundsCents + row.PayInCents - row.PayOutCents
 				shifts = append(shifts, salesReportShiftDTO{
 					ID: row.ID.String(), RestaurantID: rest.ID.String(), RestaurantName: rest.Name,

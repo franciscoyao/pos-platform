@@ -72,6 +72,21 @@ func loadStationSetting(ctx context.Context, q *sqlc.Queries, restID uuid.UUID, 
 	return row, nil
 }
 
+func loadStationSettingsMap(ctx context.Context, q *sqlc.Queries, restID uuid.UUID) (map[string]sqlc.StationSetting, error) {
+	rows, err := q.ListStationSettings(ctx, restID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]sqlc.StationSetting, len(stationKeys)+len(rows))
+	for _, key := range stationKeys {
+		out[key] = defaultStationSetting(restID, key)
+	}
+	for _, row := range rows {
+		out[row.Station] = row
+	}
+	return out, nil
+}
+
 func validateStationSetting(body stationSettingInput) error {
 	if !validStationSettingKey(body.Station) {
 		return errors.New("station must be 'kitchen', 'bar' or 'cashier'")
@@ -94,13 +109,17 @@ func validateStationSetting(body stationSettingInput) error {
 // createKdsTicketForStation creates a station ticket and holds it when the
 // station has automatic receiving disabled, so staff release it explicitly.
 func createKdsTicketForStation(ctx context.Context, q *sqlc.Queries, restID, orderID uuid.UUID, station string) (sqlc.KdsTicket, error) {
-	ticket, err := q.CreateKdsTicket(ctx, sqlc.CreateKdsTicketParams{
-		RestaurantID: restID, OrderID: orderID, Station: station,
-	})
+	setting, err := loadStationSetting(ctx, q, restID, station)
 	if err != nil {
 		return sqlc.KdsTicket{}, err
 	}
-	setting, err := loadStationSetting(ctx, q, restID, station)
+	return createKdsTicketForStationWithSetting(ctx, q, restID, orderID, station, setting)
+}
+
+func createKdsTicketForStationWithSetting(ctx context.Context, q *sqlc.Queries, restID, orderID uuid.UUID, station string, setting sqlc.StationSetting) (sqlc.KdsTicket, error) {
+	ticket, err := q.CreateKdsTicket(ctx, sqlc.CreateKdsTicketParams{
+		RestaurantID: restID, OrderID: orderID, Station: station,
+	})
 	if err != nil {
 		return sqlc.KdsTicket{}, err
 	}

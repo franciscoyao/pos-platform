@@ -501,6 +501,69 @@ func (q *Queries) GetModifierOptionWithGroup(ctx context.Context, id uuid.UUID) 
 	return i, err
 }
 
+const getModifierOptionsWithGroup = `-- name: GetModifierOptionsWithGroup :many
+SELECT o.id, o.group_id, o.name_pt, o.name_en, o.price_adjustment_cents,
+       o.sort_order, o.archived_at, o.created_at,
+       g.name_pt AS group_name_pt, g.name_en AS group_name_en,
+       g.restaurant_id, g.required, g.min_selections, g.max_selections
+FROM modifier_options o
+JOIN modifier_groups g ON g.id = o.group_id
+WHERE o.id = ANY($1::uuid[])
+  AND o.archived_at IS NULL AND g.archived_at IS NULL
+`
+
+type GetModifierOptionsWithGroupRow struct {
+	ID                   uuid.UUID          `json:"id"`
+	GroupID              uuid.UUID          `json:"group_id"`
+	NamePt               string             `json:"name_pt"`
+	NameEn               string             `json:"name_en"`
+	PriceAdjustmentCents int64              `json:"price_adjustment_cents"`
+	SortOrder            int32              `json:"sort_order"`
+	ArchivedAt           pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt            time.Time          `json:"created_at"`
+	GroupNamePt          string             `json:"group_name_pt"`
+	GroupNameEn          string             `json:"group_name_en"`
+	RestaurantID         uuid.UUID          `json:"restaurant_id"`
+	Required             bool               `json:"required"`
+	MinSelections        int32              `json:"min_selections"`
+	MaxSelections        int32              `json:"max_selections"`
+}
+
+func (q *Queries) GetModifierOptionsWithGroup(ctx context.Context, optionIds []uuid.UUID) ([]GetModifierOptionsWithGroupRow, error) {
+	rows, err := q.db.Query(ctx, getModifierOptionsWithGroup, optionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetModifierOptionsWithGroupRow{}
+	for rows.Next() {
+		var i GetModifierOptionsWithGroupRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.NamePt,
+			&i.NameEn,
+			&i.PriceAdjustmentCents,
+			&i.SortOrder,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.GroupNamePt,
+			&i.GroupNameEn,
+			&i.RestaurantID,
+			&i.Required,
+			&i.MinSelections,
+			&i.MaxSelections,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getProduct = `-- name: GetProduct :one
 SELECT p.id, p.menu_id, p.category_id, p.name_pt, p.name_en, p.description_pt, p.description_en, p.price_cents, p.vat_rate_bps, p.allergens, p.dietary, p.station, p.in_stock, p.enabled, p.sort_order, p.archived_at, p.created_at, p.updated_at, p.available_from, p.available_until, p.available_days, p.available_start_time, p.available_end_time, p.daily_special, p.shared_key, p.prep_minutes, EXISTS (SELECT 1 FROM product_photos ph WHERE ph.product_id = p.id) AS has_photo
 FROM products p
@@ -598,6 +661,60 @@ func (q *Queries) GetProductPhoto(ctx context.Context, productID uuid.UUID) (Get
 		&i.Height,
 	)
 	return i, err
+}
+
+const getProductsForUpdateBatch = `-- name: GetProductsForUpdateBatch :many
+SELECT id, menu_id, category_id, name_pt, name_en, description_pt, description_en, price_cents, vat_rate_bps, allergens, dietary, station, in_stock, enabled, sort_order, archived_at, created_at, updated_at, available_from, available_until, available_days, available_start_time, available_end_time, daily_special, shared_key, prep_minutes FROM products
+WHERE id = ANY($1::uuid[])
+ORDER BY id
+FOR UPDATE
+`
+
+func (q *Queries) GetProductsForUpdateBatch(ctx context.Context, productIds []uuid.UUID) ([]Product, error) {
+	rows, err := q.db.Query(ctx, getProductsForUpdateBatch, productIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Product{}
+	for rows.Next() {
+		var i Product
+		if err := rows.Scan(
+			&i.ID,
+			&i.MenuID,
+			&i.CategoryID,
+			&i.NamePt,
+			&i.NameEn,
+			&i.DescriptionPt,
+			&i.DescriptionEn,
+			&i.PriceCents,
+			&i.VatRateBps,
+			&i.Allergens,
+			&i.Dietary,
+			&i.Station,
+			&i.InStock,
+			&i.Enabled,
+			&i.SortOrder,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AvailableFrom,
+			&i.AvailableUntil,
+			&i.AvailableDays,
+			&i.AvailableStartTime,
+			&i.AvailableEndTime,
+			&i.DailySpecial,
+			&i.SharedKey,
+			&i.PrepMinutes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertProductModifierGroup = `-- name: InsertProductModifierGroup :exec
@@ -742,6 +859,71 @@ func (q *Queries) ListModifierGroupsByRestaurant(ctx context.Context, restaurant
 	return items, nil
 }
 
+const listModifierGroupsForMenu = `-- name: ListModifierGroupsForMenu :many
+SELECT pg.product_id, g.id, g.restaurant_id, g.name_pt, g.name_en,
+       pg.required, pg.min_selections, pg.max_selections, pg.sort_order,
+       g.archived_at, g.created_at, g.updated_at
+FROM product_modifier_groups pg
+JOIN modifier_groups g ON g.id = pg.group_id
+JOIN products p ON p.id = pg.product_id
+WHERE p.menu_id = $1 AND p.archived_at IS NULL
+  AND g.archived_at IS NULL AND g.restaurant_id = $2
+ORDER BY pg.product_id, pg.sort_order, g.sort_order, g.name_pt
+`
+
+type ListModifierGroupsForMenuParams struct {
+	MenuID       uuid.UUID `json:"menu_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+type ListModifierGroupsForMenuRow struct {
+	ProductID     uuid.UUID          `json:"product_id"`
+	ID            uuid.UUID          `json:"id"`
+	RestaurantID  uuid.UUID          `json:"restaurant_id"`
+	NamePt        string             `json:"name_pt"`
+	NameEn        string             `json:"name_en"`
+	Required      bool               `json:"required"`
+	MinSelections int32              `json:"min_selections"`
+	MaxSelections int32              `json:"max_selections"`
+	SortOrder     int32              `json:"sort_order"`
+	ArchivedAt    pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt     time.Time          `json:"created_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+}
+
+func (q *Queries) ListModifierGroupsForMenu(ctx context.Context, arg ListModifierGroupsForMenuParams) ([]ListModifierGroupsForMenuRow, error) {
+	rows, err := q.db.Query(ctx, listModifierGroupsForMenu, arg.MenuID, arg.RestaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListModifierGroupsForMenuRow{}
+	for rows.Next() {
+		var i ListModifierGroupsForMenuRow
+		if err := rows.Scan(
+			&i.ProductID,
+			&i.ID,
+			&i.RestaurantID,
+			&i.NamePt,
+			&i.NameEn,
+			&i.Required,
+			&i.MinSelections,
+			&i.MaxSelections,
+			&i.SortOrder,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listModifierGroupsForProduct = `-- name: ListModifierGroupsForProduct :many
 SELECT g.id, g.restaurant_id, g.name_pt, g.name_en,
        pg.required, pg.min_selections, pg.max_selections, pg.sort_order,
@@ -776,6 +958,64 @@ func (q *Queries) ListModifierGroupsForProduct(ctx context.Context, productID uu
 	for rows.Next() {
 		var i ListModifierGroupsForProductRow
 		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.NamePt,
+			&i.NameEn,
+			&i.Required,
+			&i.MinSelections,
+			&i.MaxSelections,
+			&i.SortOrder,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listModifierGroupsForProducts = `-- name: ListModifierGroupsForProducts :many
+SELECT pg.product_id, g.id, g.restaurant_id, g.name_pt, g.name_en,
+       pg.required, pg.min_selections, pg.max_selections, pg.sort_order,
+       g.archived_at, g.created_at, g.updated_at
+FROM product_modifier_groups pg
+JOIN modifier_groups g ON g.id = pg.group_id
+WHERE pg.product_id = ANY($1::uuid[]) AND g.archived_at IS NULL
+ORDER BY pg.product_id, pg.sort_order, g.sort_order, g.name_pt
+`
+
+type ListModifierGroupsForProductsRow struct {
+	ProductID     uuid.UUID          `json:"product_id"`
+	ID            uuid.UUID          `json:"id"`
+	RestaurantID  uuid.UUID          `json:"restaurant_id"`
+	NamePt        string             `json:"name_pt"`
+	NameEn        string             `json:"name_en"`
+	Required      bool               `json:"required"`
+	MinSelections int32              `json:"min_selections"`
+	MaxSelections int32              `json:"max_selections"`
+	SortOrder     int32              `json:"sort_order"`
+	ArchivedAt    pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt     time.Time          `json:"created_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+}
+
+func (q *Queries) ListModifierGroupsForProducts(ctx context.Context, productIds []uuid.UUID) ([]ListModifierGroupsForProductsRow, error) {
+	rows, err := q.db.Query(ctx, listModifierGroupsForProducts, productIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListModifierGroupsForProductsRow{}
+	for rows.Next() {
+		var i ListModifierGroupsForProductsRow
+		if err := rows.Scan(
+			&i.ProductID,
 			&i.ID,
 			&i.RestaurantID,
 			&i.NamePt,
@@ -843,6 +1083,55 @@ ORDER BY o.sort_order, o.name_pt, o.id
 
 func (q *Queries) ListModifierOptionsByRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]ModifierOption, error) {
 	rows, err := q.db.Query(ctx, listModifierOptionsByRestaurant, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ModifierOption{}
+	for rows.Next() {
+		var i ModifierOption
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.NamePt,
+			&i.NameEn,
+			&i.PriceAdjustmentCents,
+			&i.SortOrder,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listModifierOptionsForMenu = `-- name: ListModifierOptionsForMenu :many
+SELECT o.id, o.group_id, o.name_pt, o.name_en, o.price_adjustment_cents,
+       o.sort_order, o.archived_at, o.created_at
+FROM modifier_options o
+JOIN modifier_groups g ON g.id = o.group_id
+WHERE o.archived_at IS NULL AND g.archived_at IS NULL AND g.restaurant_id = $2
+  AND o.group_id IN (
+    SELECT pg.group_id
+    FROM product_modifier_groups pg
+    JOIN products p ON p.id = pg.product_id
+    WHERE p.menu_id = $1 AND p.archived_at IS NULL
+  )
+ORDER BY o.group_id, o.sort_order, o.name_pt, o.id
+`
+
+type ListModifierOptionsForMenuParams struct {
+	MenuID       uuid.UUID `json:"menu_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) ListModifierOptionsForMenu(ctx context.Context, arg ListModifierOptionsForMenuParams) ([]ModifierOption, error) {
+	rows, err := q.db.Query(ctx, listModifierOptionsForMenu, arg.MenuID, arg.RestaurantID)
 	if err != nil {
 		return nil, err
 	}

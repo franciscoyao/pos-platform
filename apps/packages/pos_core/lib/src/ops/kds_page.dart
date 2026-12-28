@@ -16,10 +16,14 @@ class KdsPage extends StatefulWidget {
     required this.session,
     required this.monitor,
     required this.station,
+    this.socketFactory,
+    this.clock,
   });
   final OpsSession session;
   final ApiConnectionMonitor monitor;
   final String station;
+  final PosSocket Function(Uri uri)? socketFactory;
+  final DateTime Function()? clock;
 
   @override
   State<KdsPage> createState() => _KdsPageState();
@@ -37,6 +41,7 @@ class _KdsPageState extends State<KdsPage> {
   StreamSubscription<dynamic>? _socketMsgSub;
   Timer? _pollTimer;
   Timer? _clockTimer;
+  late final ValueNotifier<DateTime> _now;
   int _snapshotSeq = 0;
   Timer? _debounce;
   final Set<String> _knownIncoming = {};
@@ -56,13 +61,15 @@ class _KdsPageState extends State<KdsPage> {
 
   String? get _restaurantId => widget.session.selectedRestaurantId;
   PosApi get _api => widget.session.api;
+  DateTime _clockNow() => (widget.clock ?? DateTime.now)();
 
   @override
   void initState() {
     super.initState();
     widget.session.addListener(_onSession);
+    _now = ValueNotifier<DateTime>(_clockNow());
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      _now.value = _clockNow();
     });
     _loadSnapshot(initial: true);
     _pollTimer = Timer.periodic(const Duration(seconds: 12), (_) {
@@ -78,6 +85,7 @@ class _KdsPageState extends State<KdsPage> {
     _debounce?.cancel();
     _pollTimer?.cancel();
     _clockTimer?.cancel();
+    _now.dispose();
     _socketMsgSub?.cancel();
     _socketStatusSub?.cancel();
     _socket?.dispose();
@@ -309,9 +317,18 @@ class _KdsPageState extends State<KdsPage> {
     }
   }
 
-  Color _elapsedColor(DateTime? since) {
+  String _elapsedLabelAt(DateTime? since, DateTime now) {
+    if (since == null) return '';
+    final diff = now.difference(since);
+    final mins = diff.inMinutes;
+    if (mins < 1) return '<1 min';
+    if (mins < 60) return '$mins min';
+    return '${diff.inHours}h${diff.inMinutes % 60}m';
+  }
+
+  Color _elapsedColor(DateTime? since, DateTime now) {
     if (since == null) return PosColors.textMuted;
-    final mins = DateTime.now().difference(since).inMinutes;
+    final mins = now.difference(since).inMinutes;
     if (mins < _warningMinutes) return PosColors.success;
     if (mins < _criticalMinutes) return PosColors.warning;
     return PosColors.error;
@@ -380,11 +397,13 @@ class _KdsPageState extends State<KdsPage> {
     final uri = _api.config.webSocketUri(
       '/api/v1/ws?token=$token&restaurant_id=$rest&after=$_latestEventId',
     );
-    final sock = PosSocket(
-      uri: uri,
-      reconnectDelay: const Duration(seconds: 2),
-      maxReconnectAttempts: 1000,
-    );
+    final sock =
+        widget.socketFactory?.call(uri) ??
+        PosSocket(
+          uri: uri,
+          reconnectDelay: const Duration(seconds: 2),
+          maxReconnectAttempts: 1000,
+        );
     _socket = sock;
     _socketStatusSub = sock.statuses.listen((status) {
       if (status == PosSocketStatus.connected && mounted) {
@@ -1287,8 +1306,6 @@ class _KdsPageState extends State<KdsPage> {
     final ticketId = jsonString(t, 'id');
     final status = jsonString(t, 'status');
     final createdAt = parseTime(t['order_created_at'] ?? t['created_at']);
-    final elapsed = elapsedLabel(createdAt);
-    final elapsedCol = _elapsedColor(createdAt);
     var prepMinutes = 0;
     for (final it in jsonMapList(t['items'])) {
       if (jsonString(it, 'status') == 'cancelled') continue;
@@ -1333,33 +1350,44 @@ class _KdsPageState extends State<KdsPage> {
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: elapsedCol.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: elapsedCol.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.timer_outlined, size: 14, color: elapsedCol),
-                      const SizedBox(width: 3),
-                      Text(
-                        elapsed,
-                        style: TextStyle(
-                          color: elapsedCol,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                ValueListenableBuilder<DateTime>(
+                  valueListenable: _now,
+                  builder: (context, now, _) {
+                    final elapsed = _elapsedLabelAt(createdAt, now);
+                    final elapsedCol = _elapsedColor(createdAt, now);
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: elapsedCol.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: elapsedCol.withValues(alpha: 0.4),
                         ),
                       ),
-                    ],
-                  ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 14,
+                            color: elapsedCol,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            elapsed,
+                            style: TextStyle(
+                              color: elapsedCol,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -1519,9 +1547,6 @@ class _KdsPageState extends State<KdsPage> {
     final itemHeld = jsonBool(it, 'held');
     final isNew = _newItemIds.contains(itemId);
     final startedAt = parseTime(it['started_at']);
-    final itemTimer = startedAt != null && itemStatus == 'preparing'
-        ? elapsedLabel(startedAt)
-        : null;
     final cancelled = itemStatus == 'cancelled';
     final ready = itemStatus == 'ready';
     final preparing = itemStatus == 'preparing';
@@ -1639,15 +1664,18 @@ class _KdsPageState extends State<KdsPage> {
                 ),
               ),
             ),
-          if (itemTimer != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                'Em preparação há $itemTimer',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: PosColors.warning,
+          if (startedAt != null && itemStatus == 'preparing')
+            ValueListenableBuilder<DateTime>(
+              valueListenable: _now,
+              builder: (context, now, _) => Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Em preparação há ${_elapsedLabelAt(startedAt, now)}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: PosColors.warning,
+                  ),
                 ),
               ),
             ),

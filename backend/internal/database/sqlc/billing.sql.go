@@ -556,6 +556,32 @@ func (q *Queries) GetBillContainingOrder(ctx context.Context, orderID pgtype.UUI
 	return i, err
 }
 
+const getBillContext = `-- name: GetBillContext :one
+SELECT
+    COALESCE(st.label, ot.label, '')::text AS table_label,
+    COALESCE(s.guest_count, 0)::integer AS guest_count,
+    o.pickup_number AS pickup_number
+FROM bills b
+LEFT JOIN table_sessions s ON s.id = b.session_id
+LEFT JOIN dining_tables st ON st.id = s.table_id
+LEFT JOIN orders o ON o.id = b.order_id
+LEFT JOIN dining_tables ot ON ot.id = o.table_id
+WHERE b.id = $1
+`
+
+type GetBillContextRow struct {
+	TableLabel   string `json:"table_label"`
+	GuestCount   int32  `json:"guest_count"`
+	PickupNumber *int32 `json:"pickup_number"`
+}
+
+func (q *Queries) GetBillContext(ctx context.Context, id uuid.UUID) (GetBillContextRow, error) {
+	row := q.db.QueryRow(ctx, getBillContext, id)
+	var i GetBillContextRow
+	err := row.Scan(&i.TableLabel, &i.GuestCount, &i.PickupNumber)
+	return i, err
+}
+
 const getBillForUpdate = `-- name: GetBillForUpdate :one
 SELECT id, restaurant_id, session_id, order_id, type, status, subtotal_cents, discount_cents, vat_cents, total_cents, paid_cents, created_at, updated_at, closed_at FROM bills WHERE id = $1 FOR UPDATE
 `
@@ -783,6 +809,27 @@ func (q *Queries) GetShift(ctx context.Context, id uuid.UUID) (CashShift, error)
 	return i, err
 }
 
+const insertBillItemsBatch = `-- name: InsertBillItemsBatch :exec
+INSERT INTO bill_items (
+    bill_id, order_id, order_item_id, product_id, name_pt, name_en, quantity,
+    unit_price_cents, line_total_cents, vat_rate_bps, vat_cents, station, course, modifiers_text
+)
+SELECT
+    x.bill_id, x.order_id, x.order_item_id, x.product_id, x.name_pt, x.name_en, x.quantity,
+    x.unit_price_cents, x.line_total_cents, x.vat_rate_bps, x.vat_cents, x.station, x.course,
+    x.modifiers_text
+FROM jsonb_to_recordset($1::jsonb) AS x(
+    bill_id uuid, order_id uuid, order_item_id uuid, product_id uuid, name_pt text, name_en text,
+    quantity integer, unit_price_cents bigint, line_total_cents bigint, vat_rate_bps integer,
+    vat_cents bigint, station text, course text, modifiers_text text
+)
+`
+
+func (q *Queries) InsertBillItemsBatch(ctx context.Context, items []byte) error {
+	_, err := q.db.Exec(ctx, insertBillItemsBatch, items)
+	return err
+}
+
 const insertPaymentAllocation = `-- name: InsertPaymentAllocation :exec
 INSERT INTO payment_allocations (payment_id, bill_item_id, amount_cents)
 VALUES ($1, $2, $3)
@@ -951,30 +998,34 @@ func (q *Queries) ListBillItemsByBill(ctx context.Context, billID uuid.UUID) ([]
 }
 
 const listBillsByRestaurant = `-- name: ListBillsByRestaurant :many
-SELECT b.id, b.restaurant_id, b.session_id, b.order_id, b.type, b.status, b.subtotal_cents, b.discount_cents, b.vat_cents, b.total_cents, b.paid_cents, b.created_at, b.updated_at, b.closed_at, dt.label AS table_label
+SELECT b.id, b.restaurant_id, b.session_id, b.order_id, b.type, b.status, b.subtotal_cents, b.discount_cents, b.vat_cents, b.total_cents, b.paid_cents, b.created_at, b.updated_at, b.closed_at, dt.label AS table_label, odt.label AS order_table_label, o.pickup_number AS pickup_number
 FROM bills b
 LEFT JOIN table_sessions ts ON ts.id = b.session_id
 LEFT JOIN dining_tables dt ON dt.id = ts.table_id
+LEFT JOIN orders o ON o.id = b.order_id
+LEFT JOIN dining_tables odt ON odt.id = o.table_id
 WHERE b.restaurant_id = $1
 ORDER BY b.created_at DESC, b.id DESC
 `
 
 type ListBillsByRestaurantRow struct {
-	ID            uuid.UUID          `json:"id"`
-	RestaurantID  uuid.UUID          `json:"restaurant_id"`
-	SessionID     pgtype.UUID        `json:"session_id"`
-	OrderID       pgtype.UUID        `json:"order_id"`
-	Type          string             `json:"type"`
-	Status        string             `json:"status"`
-	SubtotalCents int64              `json:"subtotal_cents"`
-	DiscountCents int64              `json:"discount_cents"`
-	VatCents      int64              `json:"vat_cents"`
-	TotalCents    int64              `json:"total_cents"`
-	PaidCents     int64              `json:"paid_cents"`
-	CreatedAt     time.Time          `json:"created_at"`
-	UpdatedAt     time.Time          `json:"updated_at"`
-	ClosedAt      pgtype.Timestamptz `json:"closed_at"`
-	TableLabel    *string            `json:"table_label"`
+	ID              uuid.UUID          `json:"id"`
+	RestaurantID    uuid.UUID          `json:"restaurant_id"`
+	SessionID       pgtype.UUID        `json:"session_id"`
+	OrderID         pgtype.UUID        `json:"order_id"`
+	Type            string             `json:"type"`
+	Status          string             `json:"status"`
+	SubtotalCents   int64              `json:"subtotal_cents"`
+	DiscountCents   int64              `json:"discount_cents"`
+	VatCents        int64              `json:"vat_cents"`
+	TotalCents      int64              `json:"total_cents"`
+	PaidCents       int64              `json:"paid_cents"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
+	TableLabel      *string            `json:"table_label"`
+	OrderTableLabel *string            `json:"order_table_label"`
+	PickupNumber    *int32             `json:"pickup_number"`
 }
 
 func (q *Queries) ListBillsByRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]ListBillsByRestaurantRow, error) {
@@ -1002,6 +1053,8 @@ func (q *Queries) ListBillsByRestaurant(ctx context.Context, restaurantID uuid.U
 			&i.UpdatedAt,
 			&i.ClosedAt,
 			&i.TableLabel,
+			&i.OrderTableLabel,
+			&i.PickupNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -1045,31 +1098,183 @@ func (q *Queries) ListCashMovementsByShift(ctx context.Context, shiftID uuid.UUI
 	return items, nil
 }
 
+const listLatestBillsByOrders = `-- name: ListLatestBillsByOrders :many
+SELECT DISTINCT ON (order_id) order_id, id AS bill_id, total_cents, paid_cents
+FROM bills
+WHERE order_id = ANY($1::uuid[]) AND status <> 'cancelled'
+ORDER BY order_id, created_at DESC, id DESC
+`
+
+type ListLatestBillsByOrdersRow struct {
+	OrderID    pgtype.UUID `json:"order_id"`
+	BillID     uuid.UUID   `json:"bill_id"`
+	TotalCents int64       `json:"total_cents"`
+	PaidCents  int64       `json:"paid_cents"`
+}
+
+func (q *Queries) ListLatestBillsByOrders(ctx context.Context, orderIds []uuid.UUID) ([]ListLatestBillsByOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listLatestBillsByOrders, orderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestBillsByOrdersRow{}
+	for rows.Next() {
+		var i ListLatestBillsByOrdersRow
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.BillID,
+			&i.TotalCents,
+			&i.PaidCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestBillsBySessions = `-- name: ListLatestBillsBySessions :many
+SELECT DISTINCT ON (session_id) session_id, id AS bill_id, total_cents, paid_cents
+FROM bills
+WHERE session_id = ANY($1::uuid[]) AND status <> 'cancelled'
+ORDER BY session_id, created_at DESC, id DESC
+`
+
+type ListLatestBillsBySessionsRow struct {
+	SessionID  pgtype.UUID `json:"session_id"`
+	BillID     uuid.UUID   `json:"bill_id"`
+	TotalCents int64       `json:"total_cents"`
+	PaidCents  int64       `json:"paid_cents"`
+}
+
+func (q *Queries) ListLatestBillsBySessions(ctx context.Context, sessionIds []uuid.UUID) ([]ListLatestBillsBySessionsRow, error) {
+	rows, err := q.db.Query(ctx, listLatestBillsBySessions, sessionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestBillsBySessionsRow{}
+	for rows.Next() {
+		var i ListLatestBillsBySessionsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.BillID,
+			&i.TotalCents,
+			&i.PaidCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMergedSessionTargets = `-- name: ListMergedSessionTargets :many
+SELECT id, merged_into_session_id
+FROM table_sessions
+WHERE id = ANY($1::uuid[])
+  AND merged_into_session_id IS NOT NULL
+`
+
+type ListMergedSessionTargetsRow struct {
+	ID                  uuid.UUID   `json:"id"`
+	MergedIntoSessionID pgtype.UUID `json:"merged_into_session_id"`
+}
+
+func (q *Queries) ListMergedSessionTargets(ctx context.Context, sessionIds []uuid.UUID) ([]ListMergedSessionTargetsRow, error) {
+	rows, err := q.db.Query(ctx, listMergedSessionTargets, sessionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMergedSessionTargetsRow{}
+	for rows.Next() {
+		var i ListMergedSessionTargetsRow
+		if err := rows.Scan(&i.ID, &i.MergedIntoSessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenBillIDsBySessions = `-- name: ListOpenBillIDsBySessions :many
+SELECT session_id, id AS bill_id, total_cents, paid_cents
+FROM bills
+WHERE session_id = ANY($1::uuid[]) AND status = 'open'
+`
+
+type ListOpenBillIDsBySessionsRow struct {
+	SessionID  pgtype.UUID `json:"session_id"`
+	BillID     uuid.UUID   `json:"bill_id"`
+	TotalCents int64       `json:"total_cents"`
+	PaidCents  int64       `json:"paid_cents"`
+}
+
+func (q *Queries) ListOpenBillIDsBySessions(ctx context.Context, sessionIds []uuid.UUID) ([]ListOpenBillIDsBySessionsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenBillIDsBySessions, sessionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenBillIDsBySessionsRow{}
+	for rows.Next() {
+		var i ListOpenBillIDsBySessionsRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.BillID,
+			&i.TotalCents,
+			&i.PaidCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenBillsByRestaurant = `-- name: ListOpenBillsByRestaurant :many
-SELECT b.id, b.restaurant_id, b.session_id, b.order_id, b.type, b.status, b.subtotal_cents, b.discount_cents, b.vat_cents, b.total_cents, b.paid_cents, b.created_at, b.updated_at, b.closed_at, dt.label AS table_label
+SELECT b.id, b.restaurant_id, b.session_id, b.order_id, b.type, b.status, b.subtotal_cents, b.discount_cents, b.vat_cents, b.total_cents, b.paid_cents, b.created_at, b.updated_at, b.closed_at, dt.label AS table_label, odt.label AS order_table_label, o.pickup_number AS pickup_number
 FROM bills b
 LEFT JOIN table_sessions ts ON ts.id = b.session_id
 LEFT JOIN dining_tables dt ON dt.id = ts.table_id
+LEFT JOIN orders o ON o.id = b.order_id
+LEFT JOIN dining_tables odt ON odt.id = o.table_id
 WHERE b.restaurant_id = $1 AND b.status IN ('open', 'paid')
 ORDER BY b.created_at, b.id
 `
 
 type ListOpenBillsByRestaurantRow struct {
-	ID            uuid.UUID          `json:"id"`
-	RestaurantID  uuid.UUID          `json:"restaurant_id"`
-	SessionID     pgtype.UUID        `json:"session_id"`
-	OrderID       pgtype.UUID        `json:"order_id"`
-	Type          string             `json:"type"`
-	Status        string             `json:"status"`
-	SubtotalCents int64              `json:"subtotal_cents"`
-	DiscountCents int64              `json:"discount_cents"`
-	VatCents      int64              `json:"vat_cents"`
-	TotalCents    int64              `json:"total_cents"`
-	PaidCents     int64              `json:"paid_cents"`
-	CreatedAt     time.Time          `json:"created_at"`
-	UpdatedAt     time.Time          `json:"updated_at"`
-	ClosedAt      pgtype.Timestamptz `json:"closed_at"`
-	TableLabel    *string            `json:"table_label"`
+	ID              uuid.UUID          `json:"id"`
+	RestaurantID    uuid.UUID          `json:"restaurant_id"`
+	SessionID       pgtype.UUID        `json:"session_id"`
+	OrderID         pgtype.UUID        `json:"order_id"`
+	Type            string             `json:"type"`
+	Status          string             `json:"status"`
+	SubtotalCents   int64              `json:"subtotal_cents"`
+	DiscountCents   int64              `json:"discount_cents"`
+	VatCents        int64              `json:"vat_cents"`
+	TotalCents      int64              `json:"total_cents"`
+	PaidCents       int64              `json:"paid_cents"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
+	TableLabel      *string            `json:"table_label"`
+	OrderTableLabel *string            `json:"order_table_label"`
+	PickupNumber    *int32             `json:"pickup_number"`
 }
 
 func (q *Queries) ListOpenBillsByRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]ListOpenBillsByRestaurantRow, error) {
@@ -1097,6 +1302,90 @@ func (q *Queries) ListOpenBillsByRestaurant(ctx context.Context, restaurantID uu
 			&i.UpdatedAt,
 			&i.ClosedAt,
 			&i.TableLabel,
+			&i.OrderTableLabel,
+			&i.PickupNumber,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenBillsByRestaurantSessions = `-- name: ListOpenBillsByRestaurantSessions :many
+SELECT b.id, b.restaurant_id, b.session_id, b.order_id, b.type, b.status, b.subtotal_cents, b.discount_cents, b.vat_cents, b.total_cents, b.paid_cents, b.created_at, b.updated_at, b.closed_at FROM bills b
+JOIN table_sessions s ON s.id = b.session_id
+WHERE s.restaurant_id = $1 AND s.status IN ('open', 'bill_requested') AND b.status = 'open'
+`
+
+func (q *Queries) ListOpenBillsByRestaurantSessions(ctx context.Context, restaurantID uuid.UUID) ([]Bill, error) {
+	rows, err := q.db.Query(ctx, listOpenBillsByRestaurantSessions, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Bill{}
+	for rows.Next() {
+		var i Bill
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.SessionID,
+			&i.OrderID,
+			&i.Type,
+			&i.Status,
+			&i.SubtotalCents,
+			&i.DiscountCents,
+			&i.VatCents,
+			&i.TotalCents,
+			&i.PaidCents,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderBillsContainingOrders = `-- name: ListOrderBillsContainingOrders :many
+SELECT DISTINCT ON (bi.order_id) bi.order_id, b.id AS bill_id, b.total_cents, b.paid_cents
+FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+WHERE bi.order_id = ANY($1::uuid[])
+  AND b.status <> 'cancelled'
+ORDER BY bi.order_id, b.created_at DESC, b.id DESC
+`
+
+type ListOrderBillsContainingOrdersRow struct {
+	OrderID    pgtype.UUID `json:"order_id"`
+	BillID     uuid.UUID   `json:"bill_id"`
+	TotalCents int64       `json:"total_cents"`
+	PaidCents  int64       `json:"paid_cents"`
+}
+
+func (q *Queries) ListOrderBillsContainingOrders(ctx context.Context, orderIds []uuid.UUID) ([]ListOrderBillsContainingOrdersRow, error) {
+	rows, err := q.db.Query(ctx, listOrderBillsContainingOrders, orderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderBillsContainingOrdersRow{}
+	for rows.Next() {
+		var i ListOrderBillsContainingOrdersRow
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.BillID,
+			&i.TotalCents,
+			&i.PaidCents,
 		); err != nil {
 			return nil, err
 		}
@@ -1477,6 +1766,74 @@ func (q *Queries) SumCashMovements(ctx context.Context, shiftID uuid.UUID) (SumC
 	return i, err
 }
 
+const sumCashMovementsForRestaurantShifts = `-- name: SumCashMovementsForRestaurantShifts :many
+SELECT cm.shift_id,
+       COALESCE(SUM(CASE WHEN cm.movement_type = 'pay_in' THEN cm.amount_cents ELSE 0 END), 0)::bigint AS pay_in,
+       COALESCE(SUM(CASE WHEN cm.movement_type = 'pay_out' THEN cm.amount_cents ELSE 0 END), 0)::bigint AS pay_out
+FROM cash_movements cm
+JOIN cash_shifts s ON s.id = cm.shift_id
+WHERE s.restaurant_id = $1
+GROUP BY cm.shift_id
+`
+
+type SumCashMovementsForRestaurantShiftsRow struct {
+	ShiftID uuid.UUID `json:"shift_id"`
+	PayIn   int64     `json:"pay_in"`
+	PayOut  int64     `json:"pay_out"`
+}
+
+func (q *Queries) SumCashMovementsForRestaurantShifts(ctx context.Context, restaurantID uuid.UUID) ([]SumCashMovementsForRestaurantShiftsRow, error) {
+	rows, err := q.db.Query(ctx, sumCashMovementsForRestaurantShifts, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumCashMovementsForRestaurantShiftsRow{}
+	for rows.Next() {
+		var i SumCashMovementsForRestaurantShiftsRow
+		if err := rows.Scan(&i.ShiftID, &i.PayIn, &i.PayOut); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sumCashPaymentsForRestaurantShifts = `-- name: SumCashPaymentsForRestaurantShifts :many
+SELECT shift_id, COALESCE(SUM(amount_cents), 0)::bigint AS total
+FROM payments
+WHERE restaurant_id = $1 AND shift_id IS NOT NULL AND method = 'cash'
+GROUP BY shift_id
+`
+
+type SumCashPaymentsForRestaurantShiftsRow struct {
+	ShiftID pgtype.UUID `json:"shift_id"`
+	Total   int64       `json:"total"`
+}
+
+func (q *Queries) SumCashPaymentsForRestaurantShifts(ctx context.Context, restaurantID uuid.UUID) ([]SumCashPaymentsForRestaurantShiftsRow, error) {
+	rows, err := q.db.Query(ctx, sumCashPaymentsForRestaurantShifts, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumCashPaymentsForRestaurantShiftsRow{}
+	for rows.Next() {
+		var i SumCashPaymentsForRestaurantShiftsRow
+		if err := rows.Scan(&i.ShiftID, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sumCashPaymentsForShift = `-- name: SumCashPaymentsForShift :one
 SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total FROM payments WHERE shift_id = $1 AND method = 'cash'
 `
@@ -1486,6 +1843,39 @@ func (q *Queries) SumCashPaymentsForShift(ctx context.Context, shiftID pgtype.UU
 	var total int64
 	err := row.Scan(&total)
 	return total, err
+}
+
+const sumCashRefundsForRestaurantShifts = `-- name: SumCashRefundsForRestaurantShifts :many
+SELECT r.shift_id, COALESCE(SUM(r.amount_cents), 0)::bigint AS total
+FROM refunds r
+JOIN cash_shifts s ON s.id = r.shift_id
+WHERE s.restaurant_id = $1
+GROUP BY r.shift_id
+`
+
+type SumCashRefundsForRestaurantShiftsRow struct {
+	ShiftID pgtype.UUID `json:"shift_id"`
+	Total   int64       `json:"total"`
+}
+
+func (q *Queries) SumCashRefundsForRestaurantShifts(ctx context.Context, restaurantID uuid.UUID) ([]SumCashRefundsForRestaurantShiftsRow, error) {
+	rows, err := q.db.Query(ctx, sumCashRefundsForRestaurantShifts, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumCashRefundsForRestaurantShiftsRow{}
+	for rows.Next() {
+		var i SumCashRefundsForRestaurantShiftsRow
+		if err := rows.Scan(&i.ShiftID, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sumCashRefundsForShift = `-- name: SumCashRefundsForShift :one
