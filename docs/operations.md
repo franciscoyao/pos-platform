@@ -133,18 +133,48 @@ Scripts live in `scripts/` and use the Compose `db` container and `.env` credent
 
 # Restore into an explicitly named target (destructive for that database)
 ./scripts/restore-db.sh backups/<file>.dump --database pos_platform_restore --yes
+
+# Verify a backup by restoring into an ephemeral <POSTGRES_DB>_verify database,
+# checking restaurants + goose_db_version, then dropping the temporary database
+./scripts/verify-backup.sh backups/<file>.dump
+
+# Scheduled wrapper: backup + checksum + weekly restore verify + retention prune
+./scripts/backup-scheduled.sh
 ```
 
-- `backup-db.sh` runs `pg_dump --format=custom --no-owner --no-acl`, fails on an empty file and writes a SHA-256 checksum when `sha256sum`/`shasum` is available.
+- `backup-db.sh` runs `pg_dump --format=custom --no-owner --no-acl`, fails on an empty file and writes a SHA-256 checksum when `sha256sum`/`shasum` is available. It reuses a running `db` container instead of recreating it, so a backup cannot apply a different Compose overlay to production.
 - `restore-db.sh` refuses to run without `--yes`, validates the target name, verifies the checksum when present, terminates connections, drops/recreates the target, restores with `--exit-on-error`, then verifies `restaurants` and applied `goose_db_version` counts. The default target `pos_platform_restore` means production/local data is not replaced unless explicitly named.
-- **Local macOS verification (historical):** an earlier backup/restore round-trip verified the checksum and restored into `pos_platform_restore` with the expected restaurants and migration counts, then dropped the temporary restore database without touching local data. Re-run `backup-db.sh` and `restore-db.sh <file> --yes` after schema changes; the current schema has migrations `00001`–`00023`.
-- **Linux testing checklist (pending, requires Linux PC):**
-  1. `docker compose up -d --build --wait`
+- `verify-backup.sh` always targets `<POSTGRES_DB>_verify`, refuses to run against the live database, checks the checksum when present, restores with `--exit-on-error`, validates the row counts, and drops the verification database on exit.
+- `backup-scheduled.sh` creates a backup, verifies the checksum, runs `verify-backup.sh` on Sundays (`VERIFY_RESTORE=auto`, or `always`/`never`), and deletes scheduled dumps older than `BACKUP_RETENTION_DAYS` (default 14). Manual `*_pre_*.dump` backups are never pruned.
+- **Production cron (server, with the prod Compose overlay):**
+
+  ```cron
+  30 3 * * * cd ~/pos-platform && COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml ./scripts/backup-scheduled.sh >> logs/backup.log 2>&1
+  */5 * * * * cd ~/pos-platform && COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml HEALTHCHECK_URL=https://<public-origin>/api/v1/health ./scripts/healthcheck.sh >> logs/healthcheck.cron.log 2>&1
+  ```
+
+  Set `ALERT_WEBHOOK_URL` in the cron environment (or `.env`) to receive a JSON `{"text": "..."}` POST when `healthcheck.sh` finds a problem. The script checks container states/health, internal and public API/database health, root disk usage, scheduled backup age/checksum, and `failed`/`needs_review` print jobs in the last 24 hours (`PRINTER_FAILURE_THRESHOLD`, default 0). It logs one line per run to `logs/healthcheck.log` and rotates that log at 5 MB.
+- **Local macOS verification (historical):** an earlier backup/restore round-trip verified the checksum and restored into `pos_platform_restore` with the expected restaurants and migration counts, then dropped the temporary restore database without touching local data. Re-run `backup-db.sh` and `verify-backup.sh <dump>` after schema changes; the current schema has migrations `00001`–`00026`.
+- **Linux verification checklist:**
+  1. `docker compose up -d --wait`
   2. `./scripts/backup-db.sh` and confirm the `.dump`/`.sha256` files are non-empty.
-  3. `./scripts/restore-db.sh backups/<file>.dump --yes`
-  4. Confirm `Restore verified: database=pos_platform_restore restaurants=<N> goose_versions=<expected>` matches the source database's applied migrations (`00001`–`00023`) and compare `restaurants`, menu/product counts and `goose_db_version`.
-  5. Drop the temporary restore database and repeat after a planned API upgrade to confirm restore compatibility.
-  6. Restore must not target the live database without `--database` and `--yes`; test first on a copy.
+  3. `./scripts/verify-backup.sh backups/<file>.dump` or `./scripts/restore-db.sh backups/<file>.dump --yes`.
+  4. Confirm `Backup verified: ... restaurants=<N> goose_versions=<expected>` matches the source database's applied migrations (`00001`–`00026`) and compare `restaurants`, menu/product counts and `goose_db_version`.
+  5. Restore must not target the live database without `--database` and `--yes`; test first on a copy.
+
+## Monitoring and scheduled maintenance
+
+`scripts/healthcheck.sh` is the host-level monitor. It is safe to run manually at any time:
+
+```sh
+COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml ./scripts/healthcheck.sh
+tail -n 20 logs/healthcheck.log
+```
+
+- Exit code is `0` when healthy (warnings allowed) and `1` when a problem is found.
+- `ALERT_WEBHOOK_URL` is optional; without it problems are recorded in `logs/healthcheck.log`.
+- Container logs use Docker `json-file` rotation (`10m` × 3 files) from `deploy/docker-compose.prod.yml`.
+- Backups live under `backups/`; retention is handled by `backup-scheduled.sh` (`BACKUP_RETENTION_DAYS`).
 
 ## Verification
 
@@ -158,4 +188,4 @@ cd ../pos_staff && flutter analyze && flutter build macos
 ```
 
 Manual checks: edit a product, category, photo or modifier group in Admin and confirm it appears immediately on the customer site and is accepted by ordering; confirm Admin clearly shows the selected restaurant while editing and exposes no version/publish controls; confirm the customer `/` homepage is the only homepage and `/restaurants/:id` redirects to it; create an active pause and confirm the customer site/order/reservation/QR paths reject or disable that service until expiry or early end. Kiosk checks: log in with a `kiosk`-role user, confirm the PT/EN start screen, 1-minute idle return without PIN/logout, admin PIN required for sign-out/printer settings, PIN dialog idle return, optional email/NIF validation, ticket auto-print and print retry.
-Not yet verified: running the backup/restore scripts on a Linux host; manual browser interaction on the customer site and manual device/tablet testing of KDS hold/release, kiosk checkout/printing, station release/auto-print and print review flows; physical Epson TM-m30II output, CP858 accents/€, paper widths, kiosk/waiter Bluetooth/USB printing on Android/iOS/macOS/Windows/Linux and Wi-Fi/VLAN reachability remain subject to the on-site checklists in [printing.md](printing.md). No cloud deployment was performed and no real printer hardware was available for verification.
+Not yet verified: manual browser interaction on the customer site and manual device/tablet testing of KDS hold/release, kiosk checkout/printing, station release/auto-print and print review flows; physical Epson TM-m30II output, CP858 accents/€, paper widths, kiosk/waiter/station Bluetooth/USB printing on Android/iOS/macOS/Windows/Linux and Wi-Fi/VLAN reachability remain subject to the on-site checklists in [printing.md](printing.md). No real printer hardware was available for verification.

@@ -15,8 +15,8 @@ printer").
 | Printer class | Epson TM-m30II compatible, ESC/POS, raw TCP port `9100` |
 | Paper width | 80 mm (48 columns) and 58 mm (32 columns) layout |
 | Stations | `kitchen`, `bar`, `cashier` |
-| Admin configuration | `Impressoras` page: name, IP/host, port, station, paper width, active/inactive, test page, station receiving/auto-print settings |
-| Local transports | TCP socket from Flutter (`PrintWorker`), no cloud dependency |
+| Admin configuration | `Impressoras` page: name, connection type (LAN/Wi-Fi/Bluetooth/USB), host/port or device target, station, paper width, active/inactive, test page, station receiving/auto-print settings |
+| Local transports | TCP socket (LAN/Wi-Fi) or platform Bluetooth/USB channel from Flutter (`PrintWorker`), no cloud dependency |
 | Kiosk printer | Local to the kiosk device, configured behind the owner/manager admin PIN: **LAN** (host/port) on every platform, plus **Bluetooth** and **USB** through the platform `pos_staff/printer` channel (see "Platform transports" below); 80/58 mm, auto-print toggle, test print |
 | Kiosk ticket | ESC/POS CP858 customer ticket auto-printed after order submission, with retry on failure |
 | Waiter printer | Local to the waiter device, configured in Staff **Ajustes → Impressora** per restaurant (pref key `waiter_printer_<restaurantId>`): **LAN** on every platform, plus **Bluetooth** and **USB** through the same platform channel; 80/58 mm, test print. Used for waiter receipt printing; falls back to the server queue when not configured |
@@ -268,9 +268,13 @@ The following must still be verified with a physical printer and real devices:
   and syntax-checked the Windows/Linux runner C++ against Flutter engine headers
   in Linux containers; it did not run a Windows/Linux desktop app or connect a
   real printer.
-- Station printing over USB, Bluetooth, CUPS or cloud: not implemented (station
-  jobs still use LAN TCP port `9100`; only the kiosk and waiter Staff app print
-  locally through the platform Bluetooth/USB channel).
+- Station printing over physical USB/Bluetooth/CUPS/spooler hardware: station
+  print jobs now carry the configured connection type, so `PrintWorker` uses the
+  same platform Bluetooth/USB channel as the kiosk and waiter printer when the
+  printer is configured that way. Physical hardware runs are still pending, and
+  the station device that claims the job must be able to reach/print to the
+  configured device (USB/Bluetooth are local to that claiming device). Cloud
+  printing is not implemented.
 - Background/automatic station print polling while the app is idle: not
   implemented; the KDS performs best-effort processing of pending station jobs
   when new tickets/events arrive and Auto Print is enabled, and staff can always

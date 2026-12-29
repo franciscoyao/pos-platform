@@ -31,7 +31,7 @@ POS Platform is a multi-restaurant POS system built as a Go API + PostgreSQL 18 
                                   Epson TM-m30II-compatible printer
 ```
 
-Only Caddy publishes public ports. The API and PostgreSQL are reachable from the host on `127.0.0.1` for local development. The API server never connects to private printers; station devices on the restaurant LAN claim print jobs and send raw ESC/POS bytes directly to the printer. The kiosk terminal and waiter local receipt printer are the exception to the station queue: they print directly from the device over LAN TCP or Bluetooth/USB through the platform `pos_staff/printer` channel (Android Bluetooth SPP/USB, iOS Bluetooth BLE only, macOS/Linux CUPS queues, Windows print queues and paired Bluetooth COM ports, Linux `/dev/usb/lp*`/BlueZ) (see [printing.md](printing.md)).
+Only Caddy publishes public ports. The API and PostgreSQL are reachable from the host on `127.0.0.1` for local development. The API server never connects to private printers; station devices on the restaurant LAN claim print jobs and send raw ESC/POS bytes directly to the configured printer (LAN/Wi-Fi TCP or native Bluetooth/USB channel). The kiosk terminal and waiter local receipt printer are the exception to the station queue: they print directly from the device over LAN TCP or Bluetooth/USB through the platform `pos_staff/printer` channel (Android Bluetooth SPP/USB, iOS Bluetooth BLE only, macOS/Linux CUPS queues, Windows print queues and paired Bluetooth COM ports, Linux `/dev/usb/lp*`/BlueZ) (see [printing.md](printing.md)).
 
 ## Components
 
@@ -105,7 +105,7 @@ Plain PostgreSQL with persistent named volume `pgdata`. UUID primary keys use bu
 - **Generated API client** (`lib/src/generated/`): produced from `openapi/openapi.json` with OpenAPI Generator CLI v7.28.0 in Docker (`scripts/generate-dart-client.sh`); never edited by hand.
 - **API layer**: `PosApiConfig` reads `API_BASE_URL`; `PosApi` wraps generated/HTTP calls and maps errors to `PosApiException` with network/timeout flags; `ApiConnectionMonitor` polls health; `PosSocket` handles reconnecting WebSocket with status/message streams.
 - **Local storage**: Drift SQLite with cached menu JSON per restaurant, local drafts (order baskets/submissions), and terminal/session preferences stored as `LocalDrafts` rows with `draftType = 'pref'` (including `kiosk_language`, `kiosk_printer` and per-restaurant waiter printer settings).
-- **Printing**: `PrintWorker` claims a station job for a printer/station, persists a local attempt marker before sending, sends raw bytes over TCP port `9100`, records completion, marks prior uncertain attempts `needs_review`, and never creates orders or payments. `tcpPrinterTransport` uses an injectable transport. Kiosk customer-ticket printing lives in `apps/pos_staff/lib/src/printing/kiosk_printer.dart` and waiter local receipt printing uses the shared `pos_core` device printer service. LAN TCP is implemented in Dart on every platform; Bluetooth/USB uses the native `pos_staff/printer` channel (`MainActivity.kt` on Android, `AppDelegate.swift` on iOS, `MainFlutterWindow.swift` on macOS, `printer_channel.cpp` on Windows, `printer_channel.cc` on Linux).
+- **Printing**: `PrintWorker` claims a station job for a printer/station, persists a local attempt marker before sending, sends raw bytes over TCP port `9100` for LAN/Wi-Fi or the platform Bluetooth/USB channel for device printers, records completion, marks prior uncertain attempts `needs_review`, and never creates orders or payments. `tcpPrinterTransport` uses an injectable transport. Kiosk customer-ticket printing lives in `apps/pos_staff/lib/src/printing/kiosk_printer.dart` and waiter local receipt printing uses the shared `pos_core` device printer service. LAN TCP is implemented in Dart on every platform; Bluetooth/USB uses the native `pos_staff/printer` channel (`MainActivity.kt` on Android, `AppDelegate.swift` on iOS, `MainFlutterWindow.swift` on macOS, `printer_channel.cpp` on Windows, `printer_channel.cc` on Linux).
 - **Design system**: `PosColors`, tokens, `PosTheme.light()` and shared widgets on `material_ui` (white workspace, dark navy navigation, blue actions).
 
 ### Apps
@@ -172,6 +172,6 @@ Historical names/prices/modifiers are snapshotted onto order items and bill item
 ## Intentionally pending / later
 
 - Certified fiscal document issuance provider integration.
-- Automatic/background station print polling service and station USB/Bluetooth/CUPS transports (station printing is manual-triggered local TCP; kiosk customer tickets and waiter receipts print directly over LAN or the platform Bluetooth/USB channel).
+- Automatic/background station print polling service (station printing is manual-triggered; claimed jobs support LAN/Wi-Fi TCP or the claiming device's Bluetooth/USB channel; kiosk customer tickets and waiter receipts print directly over LAN or the platform Bluetooth/USB channel).
 - Real-hardware verification of Epson TM-m30II printing, CP858 accents/`€`, and physical Android/iOS/macOS/Windows/Linux printer flows (see [printing.md](printing.md)).
 - Cloud deployment (nothing has been deployed to any cloud).
