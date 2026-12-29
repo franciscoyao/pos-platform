@@ -3,8 +3,6 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-# shellcheck disable=SC1091
-. ./scripts/lib-compose.sh
 
 if [ -f .env ]; then
   set -a
@@ -20,7 +18,7 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$OUT_DIR"
 FILE="$OUT_DIR/${DB_NAME}_${STAMP}.dump"
 
-ensure_db_running
+docker compose up -d --wait db
 docker compose exec -T db pg_dump -U "$DB_USER" -d "$DB_NAME" --format=custom --no-owner --no-acl > "$FILE"
 
 if [ ! -s "$FILE" ]; then

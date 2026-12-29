@@ -7,8 +7,6 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-# shellcheck disable=SC1091
-. ./scripts/lib-compose.sh
 
 if [ -f .env ]; then
   set -a
@@ -80,7 +78,7 @@ elif [ -f "$FILE.sha256" ] && command -v shasum >/dev/null 2>&1; then
   fi
 fi
 
-ensure_db_running
+docker compose up -d --wait db
 
 # Terminate connections, recreate target DB, then restore in one transaction.
 docker compose exec -T db psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 <<SQL

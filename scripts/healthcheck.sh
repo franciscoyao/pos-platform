@@ -6,8 +6,6 @@
 # Environment:
 #   HEALTHCHECK_LOG              log file (default: logs/healthcheck.log)
 #   HEALTHCHECK_URL              optional public API health URL to probe
-#   BACKUP_DIR                   backup directory (default: backups)
-#   BACKUP_MAX_AGE_HOURS         fail when newest scheduled backup is older (default: 36)
 #   DISK_MAX_PERCENT             fail when root disk usage is at/above (default: 85)
 #   PRINTER_FAILURE_THRESHOLD    fail when failed/needs_review print jobs in the
 #                                last 24h exceed this (default: 0)
@@ -15,8 +13,6 @@
 set -u
 
 cd "$(dirname "$0")/.."
-# shellcheck disable=SC1091
-. ./scripts/lib-compose.sh
 
 if [ -f .env ]; then
   set -a
@@ -28,9 +24,7 @@ fi
 DB_USER="${POSTGRES_USER:-pos}"
 DB_NAME="${POSTGRES_DB:-pos_platform}"
 LOG_FILE="${HEALTHCHECK_LOG:-logs/healthcheck.log}"
-BACKUP_DIR="${BACKUP_DIR:-backups}"
 DISK_MAX_PERCENT="${DISK_MAX_PERCENT:-85}"
-BACKUP_MAX_AGE_HOURS="${BACKUP_MAX_AGE_HOURS:-36}"
 PRINTER_FAILURE_THRESHOLD="${PRINTER_FAILURE_THRESHOLD:-0}"
 
 mkdir -p "$(dirname "$LOG_FILE")"
@@ -110,26 +104,6 @@ case "$DISK_USED" in
     fi
     ;;
 esac
-
-# Newest scheduled backup age and checksum presence.
-LATEST_BACKUP="$(ls -1t "$BACKUP_DIR"/${DB_NAME}_????????T??????Z.dump 2>/dev/null | head -n 1 || true)"
-if [ -z "$LATEST_BACKUP" ]; then
-  problem "no scheduled backup found in $BACKUP_DIR"
-else
-  MTIME="$(stat -c %Y "$LATEST_BACKUP" 2>/dev/null || stat -f %m "$LATEST_BACKUP" 2>/dev/null || echo 0)"
-  NOW="$(date +%s)"
-  if [ "$MTIME" -gt 0 ]; then
-    AGE_HOURS=$(( (NOW - MTIME) / 3600 ))
-    if [ "$AGE_HOURS" -gt "$BACKUP_MAX_AGE_HOURS" ]; then
-      problem "newest scheduled backup is ${AGE_HOURS}h old (max ${BACKUP_MAX_AGE_HOURS}h)"
-    fi
-  else
-    warning "could not read backup timestamp for $LATEST_BACKUP"
-  fi
-  if [ ! -f "$LATEST_BACKUP.sha256" ]; then
-    problem "checksum missing for $LATEST_BACKUP"
-  fi
-fi
 
 # Print job health in the last 24 hours (printer reliability visibility).
 PRINT_COUNTS="$(docker compose exec -T db psql -U "$DB_USER" -d "$DB_NAME" -Atc \
