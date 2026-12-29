@@ -187,6 +187,16 @@ class ApiClient {
           return AddBillDiscountRequest.fromJson(value);
         case 'AdminPinResult':
           return AdminPinResult.fromJson(value);
+        case 'AnalyticsChannelDTO':
+          return AnalyticsChannelDTO.fromJson(value);
+        case 'AnalyticsDTO':
+          return AnalyticsDTO.fromJson(value);
+        case 'AnalyticsHourDTO':
+          return AnalyticsHourDTO.fromJson(value);
+        case 'AnalyticsProductDTO':
+          return AnalyticsProductDTO.fromJson(value);
+        case 'AnalyticsWeekdayDTO':
+          return AnalyticsWeekdayDTO.fromJson(value);
         case 'BillDetailDTO':
           return BillDetailDTO.fromJson(value);
         case 'BillDiscountDTO':
@@ -257,6 +267,8 @@ class ApiClient {
           return FloorZoneDTO.fromJson(value);
         case 'GetCurrentShiftResponse':
           return GetCurrentShiftResponse.fromJson(value);
+        case 'GetReceiptPayloadRequest':
+          return GetReceiptPayloadRequest.fromJson(value);
         case 'HealthBody':
           return HealthBody.fromJson(value);
         case 'Item':
@@ -371,6 +383,8 @@ class ApiClient {
           return ReceiptDTO.fromJson(value);
         case 'ReceiptItemDTO':
           return ReceiptItemDTO.fromJson(value);
+        case 'ReceiptPayloadDTO':
+          return ReceiptPayloadDTO.fromJson(value);
         case 'RefundDTO':
           return RefundDTO.fromJson(value);
         case 'RefundInput':

@@ -13,7 +13,10 @@ part of pos_core_api;
 class PrinterDTO {
   /// Returns a new [PrinterDTO] instance.
   PrinterDTO({
+    required this.connectionType,
     required this.createdAt,
+    required this.deviceAddress,
+    required this.deviceName,
     required this.enabled,
     required this.id,
     required this.ipAddress,
@@ -25,7 +28,13 @@ class PrinterDTO {
     required this.updatedAt,
   });
 
+  String connectionType;
+
   DateTime createdAt;
+
+  String deviceAddress;
+
+  String deviceName;
 
   bool enabled;
 
@@ -47,7 +56,10 @@ class PrinterDTO {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is PrinterDTO &&
+    other.connectionType == connectionType &&
     other.createdAt == createdAt &&
+    other.deviceAddress == deviceAddress &&
+    other.deviceName == deviceName &&
     other.enabled == enabled &&
     other.id == id &&
     other.ipAddress == ipAddress &&
@@ -61,7 +73,10 @@ class PrinterDTO {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (connectionType.hashCode) +
     (createdAt.hashCode) +
+    (deviceAddress.hashCode) +
+    (deviceName.hashCode) +
     (enabled.hashCode) +
     (id.hashCode) +
     (ipAddress.hashCode) +
@@ -73,11 +88,14 @@ class PrinterDTO {
     (updatedAt.hashCode);
 
   @override
-  String toString() => 'PrinterDTO[createdAt=$createdAt, enabled=$enabled, id=$id, ipAddress=$ipAddress, name=$name, paperWidthMm=$paperWidthMm, port=$port, restaurantId=$restaurantId, station=$station, updatedAt=$updatedAt]';
+  String toString() => 'PrinterDTO[connectionType=$connectionType, createdAt=$createdAt, deviceAddress=$deviceAddress, deviceName=$deviceName, enabled=$enabled, id=$id, ipAddress=$ipAddress, name=$name, paperWidthMm=$paperWidthMm, port=$port, restaurantId=$restaurantId, station=$station, updatedAt=$updatedAt]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'connection_type'] = this.connectionType;
       json[r'created_at'] = this.createdAt.toUtc().toIso8601String();
+      json[r'device_address'] = this.deviceAddress;
+      json[r'device_name'] = this.deviceName;
       json[r'enabled'] = this.enabled;
       json[r'id'] = this.id;
       json[r'ip_address'] = this.ipAddress;
@@ -101,8 +119,14 @@ class PrinterDTO {
       // Note 1: the values aren't checked for validity beyond being non-null.
       // Note 2: this code is stripped in release mode!
       assert(() {
+        assert(json.containsKey(r'connection_type'), 'Required key "PrinterDTO[connection_type]" is missing from JSON.');
+        assert(json[r'connection_type'] != null, 'Required key "PrinterDTO[connection_type]" has a null value in JSON.');
         assert(json.containsKey(r'created_at'), 'Required key "PrinterDTO[created_at]" is missing from JSON.');
         assert(json[r'created_at'] != null, 'Required key "PrinterDTO[created_at]" has a null value in JSON.');
+        assert(json.containsKey(r'device_address'), 'Required key "PrinterDTO[device_address]" is missing from JSON.');
+        assert(json[r'device_address'] != null, 'Required key "PrinterDTO[device_address]" has a null value in JSON.');
+        assert(json.containsKey(r'device_name'), 'Required key "PrinterDTO[device_name]" is missing from JSON.');
+        assert(json[r'device_name'] != null, 'Required key "PrinterDTO[device_name]" has a null value in JSON.');
         assert(json.containsKey(r'enabled'), 'Required key "PrinterDTO[enabled]" is missing from JSON.');
         assert(json[r'enabled'] != null, 'Required key "PrinterDTO[enabled]" has a null value in JSON.');
         assert(json.containsKey(r'id'), 'Required key "PrinterDTO[id]" is missing from JSON.');
@@ -125,7 +149,10 @@ class PrinterDTO {
       }());
 
       return PrinterDTO(
+        connectionType: mapValueOfType<String>(json, r'connection_type')!,
         createdAt: mapDateTime(json, r'created_at', r'')!,
+        deviceAddress: mapValueOfType<String>(json, r'device_address')!,
+        deviceName: mapValueOfType<String>(json, r'device_name')!,
         enabled: mapValueOfType<bool>(json, r'enabled')!,
         id: mapValueOfType<String>(json, r'id')!,
         ipAddress: mapValueOfType<String>(json, r'ip_address')!,
@@ -182,7 +209,10 @@ class PrinterDTO {
 
   /// The list of required keys that must be present in a JSON.
   static const requiredKeys = <String>{
+    'connection_type',
     'created_at',
+    'device_address',
+    'device_name',
     'enabled',
     'id',
     'ip_address',

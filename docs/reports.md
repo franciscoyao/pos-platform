@@ -34,6 +34,19 @@ The response includes metadata (`restaurant_id`, `restaurant_count`, `from`, `to
 
 The dashboard endpoint remains consistent with the report: settled totals, payments, refunds and paid bills agree for the same date range and restaurant scope.
 
+## Analytics API
+
+`GET /api/v1/reports/analytics` shares the same authentication, filters, defaults and validation rules as `/api/v1/reports/sales` (same `restaurantId`, `from`, `to` and `timezone` parameters; unauthenticated `401`, unauthorized `403`, invalid input `422`). It is read-only and additive, and reuses the settled-only, timezone-aware and multi-restaurant batching rules above, so it adds no load to the billing hot path.
+
+The response includes the same metadata as the sales report (`restaurant_id`, `restaurant_count`, `from`, `to`, `timezone`, `currency`, `generated_at`) and these sections:
+
+- `top_products`: the ten best-selling settled line items in the range, aggregated by product id (falling back to the lowercased Portuguese name when a line has no product id), each with `name`, `name_en`, `quantity` and `net_cents`. Sorted by quantity descending, then net descending, then name.
+- `hourly`: 24 fixed buckets (`hour` 0–23) of settled `net_cents` and `bills`, bucketed by settlement time in the restaurant timezone (or override). Empty hours are returned as zero.
+- `weekday`: 7 fixed buckets (`weekday` 0–6, where 0 is Sunday, matching PostgreSQL `EXTRACT(DOW)`) of settled `net_cents` and `bills`.
+- `channels`: per bill type (`dine_in` and `takeaway` are always present, plus any other recorded type), with `bills`, `net_cents` and `average_ticket_cents` (`net_cents / bills`, zero when there are no bills).
+
+All sections honour settled-only filtering; open/unpaid bills are excluded and the totals agree with the equivalent sales report for the same scope.
+
 ## Admin UI
 
 Admin navigation includes **Relatórios**. The page provides:
@@ -42,6 +55,7 @@ Admin navigation includes **Relatórios**. The page provides:
 - Summary cards for gross sales, discounts, net sales, VAT, payments, refunds, net received, paid bills and average ticket.
 - A daily net-sales bar chart and detail tables for daily, restaurant, payment-method and VAT breakdowns.
 - A shifts table with expected, recorded, counted and difference values.
+- An analytics section (from `/api/v1/reports/analytics`): top-products ranking, a 24-bucket hourly bar chart, a 7-bucket weekday bar chart and a channel breakdown with average ticket. It is hidden when the period has no settled activity.
 - Loading, error/retry and empty states. With no settled sales or shifts in the period, the page reports that there is no data and does not invent values.
 
 ## Local exports
@@ -57,7 +71,7 @@ Admin navigation includes **Relatórios**. The page provides:
 
 Use the static checks, builds and live health checks:
 
-- `openapi/openapi.yaml`/`openapi.json` expose `GET /api/v1/reports/sales` (128 `/api/v1` paths); the Dart client in `apps/packages/pos_core/lib/src/generated` is generated from `openapi/openapi.json`.
+- `openapi/openapi.yaml`/`openapi.json` expose `GET /api/v1/reports/sales` and `GET /api/v1/reports/analytics` (129 `/api/v1` paths); the Dart client in `apps/packages/pos_core/lib/src/generated` is generated from `openapi/openapi.json`.
 - Backend: `cd backend && gofmt -w . && go build ./... && go vet ./...`.
 - Flutter Admin: `cd apps/pos_admin && flutter analyze && flutter build macos`.
 - Flutter Staff: `cd apps/pos_staff && flutter analyze && flutter build macos` (or the matching platform build).

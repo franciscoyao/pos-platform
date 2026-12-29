@@ -149,6 +149,123 @@ func (q *Queries) ReportBillDailyTotalsForRestaurants(ctx context.Context, arg R
 	return items, nil
 }
 
+const reportChannelForRestaurants = `-- name: ReportChannelForRestaurants :many
+SELECT
+    b.restaurant_id,
+    b.type AS bill_type,
+    COUNT(*)::bigint AS bills,
+    COALESCE(SUM(b.total_cents), 0)::bigint AS net_cents
+FROM bills b
+JOIN unnest($1::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest($2::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest($3::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, b.type
+ORDER BY b.restaurant_id, b.type
+`
+
+type ReportChannelForRestaurantsParams struct {
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	RangeStarts   []time.Time `json:"range_starts"`
+	RangeEnds     []time.Time `json:"range_ends"`
+}
+
+type ReportChannelForRestaurantsRow struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	BillType     string    `json:"bill_type"`
+	Bills        int64     `json:"bills"`
+	NetCents     int64     `json:"net_cents"`
+}
+
+func (q *Queries) ReportChannelForRestaurants(ctx context.Context, arg ReportChannelForRestaurantsParams) ([]ReportChannelForRestaurantsRow, error) {
+	rows, err := q.db.Query(ctx, reportChannelForRestaurants, arg.RestaurantIds, arg.RangeStarts, arg.RangeEnds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportChannelForRestaurantsRow{}
+	for rows.Next() {
+		var i ReportChannelForRestaurantsRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.BillType,
+			&i.Bills,
+			&i.NetCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reportHourlyForRestaurants = `-- name: ReportHourlyForRestaurants :many
+SELECT
+    b.restaurant_id,
+    EXTRACT(HOUR FROM COALESCE(b.closed_at, b.updated_at, b.created_at) AT TIME ZONE rt.timezone)::int AS hour_of_day,
+    COALESCE(SUM(b.total_cents), 0)::bigint AS net_cents,
+    COUNT(*)::bigint AS bills
+FROM bills b
+JOIN unnest($1::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest($2::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest($3::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+JOIN unnest($4::text[]) WITH ORDINALITY AS rt(timezone, ord) ON rt.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, rt.timezone, 2
+ORDER BY b.restaurant_id, 2
+`
+
+type ReportHourlyForRestaurantsParams struct {
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	RangeStarts   []time.Time `json:"range_starts"`
+	RangeEnds     []time.Time `json:"range_ends"`
+	Timezones     []string    `json:"timezones"`
+}
+
+type ReportHourlyForRestaurantsRow struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	HourOfDay    int32     `json:"hour_of_day"`
+	NetCents     int64     `json:"net_cents"`
+	Bills        int64     `json:"bills"`
+}
+
+func (q *Queries) ReportHourlyForRestaurants(ctx context.Context, arg ReportHourlyForRestaurantsParams) ([]ReportHourlyForRestaurantsRow, error) {
+	rows, err := q.db.Query(ctx, reportHourlyForRestaurants,
+		arg.RestaurantIds,
+		arg.RangeStarts,
+		arg.RangeEnds,
+		arg.Timezones,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportHourlyForRestaurantsRow{}
+	for rows.Next() {
+		var i ReportHourlyForRestaurantsRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.HourOfDay,
+			&i.NetCents,
+			&i.Bills,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reportPaymentDailyByMethod = `-- name: ReportPaymentDailyByMethod :many
 SELECT
     to_char(COALESCE(b.closed_at, b.updated_at, b.created_at) AT TIME ZONE $1::text, 'YYYY-MM-DD')::text AS local_date,
@@ -712,6 +829,130 @@ func (q *Queries) ReportShiftsForRestaurants(ctx context.Context, arg ReportShif
 			&i.CashRefundsCents,
 			&i.PayInCents,
 			&i.PayOutCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reportTopProductsForRestaurants = `-- name: ReportTopProductsForRestaurants :many
+SELECT
+    b.restaurant_id,
+    COALESCE(bi.product_id::text, '')::text AS product_id,
+    bi.name_pt AS name_pt,
+    bi.name_en AS name_en,
+    SUM(bi.quantity)::bigint AS quantity,
+    SUM(bi.line_total_cents)::bigint AS net_cents
+FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+JOIN unnest($1::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest($2::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest($3::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, COALESCE(bi.product_id::text, ''), bi.name_pt, bi.name_en
+ORDER BY b.restaurant_id, SUM(bi.quantity) DESC, SUM(bi.line_total_cents) DESC, bi.name_pt
+`
+
+type ReportTopProductsForRestaurantsParams struct {
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	RangeStarts   []time.Time `json:"range_starts"`
+	RangeEnds     []time.Time `json:"range_ends"`
+}
+
+type ReportTopProductsForRestaurantsRow struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	ProductID    string    `json:"product_id"`
+	NamePt       string    `json:"name_pt"`
+	NameEn       string    `json:"name_en"`
+	Quantity     int64     `json:"quantity"`
+	NetCents     int64     `json:"net_cents"`
+}
+
+func (q *Queries) ReportTopProductsForRestaurants(ctx context.Context, arg ReportTopProductsForRestaurantsParams) ([]ReportTopProductsForRestaurantsRow, error) {
+	rows, err := q.db.Query(ctx, reportTopProductsForRestaurants, arg.RestaurantIds, arg.RangeStarts, arg.RangeEnds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportTopProductsForRestaurantsRow{}
+	for rows.Next() {
+		var i ReportTopProductsForRestaurantsRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.ProductID,
+			&i.NamePt,
+			&i.NameEn,
+			&i.Quantity,
+			&i.NetCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reportWeekdayForRestaurants = `-- name: ReportWeekdayForRestaurants :many
+SELECT
+    b.restaurant_id,
+    EXTRACT(DOW FROM COALESCE(b.closed_at, b.updated_at, b.created_at) AT TIME ZONE rt.timezone)::int AS weekday,
+    COALESCE(SUM(b.total_cents), 0)::bigint AS net_cents,
+    COUNT(*)::bigint AS bills
+FROM bills b
+JOIN unnest($1::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest($2::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest($3::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+JOIN unnest($4::text[]) WITH ORDINALITY AS rt(timezone, ord) ON rt.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, rt.timezone, 2
+ORDER BY b.restaurant_id, 2
+`
+
+type ReportWeekdayForRestaurantsParams struct {
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	RangeStarts   []time.Time `json:"range_starts"`
+	RangeEnds     []time.Time `json:"range_ends"`
+	Timezones     []string    `json:"timezones"`
+}
+
+type ReportWeekdayForRestaurantsRow struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Weekday      int32     `json:"weekday"`
+	NetCents     int64     `json:"net_cents"`
+	Bills        int64     `json:"bills"`
+}
+
+func (q *Queries) ReportWeekdayForRestaurants(ctx context.Context, arg ReportWeekdayForRestaurantsParams) ([]ReportWeekdayForRestaurantsRow, error) {
+	rows, err := q.db.Query(ctx, reportWeekdayForRestaurants,
+		arg.RestaurantIds,
+		arg.RangeStarts,
+		arg.RangeEnds,
+		arg.Timezones,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReportWeekdayForRestaurantsRow{}
+	for rows.Next() {
+		var i ReportWeekdayForRestaurantsRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.Weekday,
+			&i.NetCents,
+			&i.Bills,
 		); err != nil {
 			return nil, err
 		}

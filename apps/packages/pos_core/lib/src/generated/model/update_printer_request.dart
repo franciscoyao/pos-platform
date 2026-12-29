@@ -13,6 +13,9 @@ part of pos_core_api;
 class UpdatePrinterRequest {
   /// Returns a new [UpdatePrinterRequest] instance.
   UpdatePrinterRequest({
+    required this.connectionType,
+    required this.deviceAddress,
+    required this.deviceName,
     required this.enabled,
     required this.ipAddress,
     required this.name,
@@ -20,6 +23,12 @@ class UpdatePrinterRequest {
     required this.port,
     required this.station,
   });
+
+  String connectionType;
+
+  String deviceAddress;
+
+  String deviceName;
 
   bool? enabled;
 
@@ -35,6 +44,9 @@ class UpdatePrinterRequest {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is UpdatePrinterRequest &&
+    other.connectionType == connectionType &&
+    other.deviceAddress == deviceAddress &&
+    other.deviceName == deviceName &&
     other.enabled == enabled &&
     other.ipAddress == ipAddress &&
     other.name == name &&
@@ -45,6 +57,9 @@ class UpdatePrinterRequest {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (connectionType.hashCode) +
+    (deviceAddress.hashCode) +
+    (deviceName.hashCode) +
     (enabled == null ? 0 : enabled!.hashCode) +
     (ipAddress.hashCode) +
     (name.hashCode) +
@@ -53,10 +68,13 @@ class UpdatePrinterRequest {
     (station.hashCode);
 
   @override
-  String toString() => 'UpdatePrinterRequest[enabled=$enabled, ipAddress=$ipAddress, name=$name, paperWidthMm=$paperWidthMm, port=$port, station=$station]';
+  String toString() => 'UpdatePrinterRequest[connectionType=$connectionType, deviceAddress=$deviceAddress, deviceName=$deviceName, enabled=$enabled, ipAddress=$ipAddress, name=$name, paperWidthMm=$paperWidthMm, port=$port, station=$station]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'connection_type'] = this.connectionType;
+      json[r'device_address'] = this.deviceAddress;
+      json[r'device_name'] = this.deviceName;
     if (this.enabled != null) {
       json[r'enabled'] = this.enabled;
     } else {
@@ -81,6 +99,12 @@ class UpdatePrinterRequest {
       // Note 1: the values aren't checked for validity beyond being non-null.
       // Note 2: this code is stripped in release mode!
       assert(() {
+        assert(json.containsKey(r'connection_type'), 'Required key "UpdatePrinterRequest[connection_type]" is missing from JSON.');
+        assert(json[r'connection_type'] != null, 'Required key "UpdatePrinterRequest[connection_type]" has a null value in JSON.');
+        assert(json.containsKey(r'device_address'), 'Required key "UpdatePrinterRequest[device_address]" is missing from JSON.');
+        assert(json[r'device_address'] != null, 'Required key "UpdatePrinterRequest[device_address]" has a null value in JSON.');
+        assert(json.containsKey(r'device_name'), 'Required key "UpdatePrinterRequest[device_name]" is missing from JSON.');
+        assert(json[r'device_name'] != null, 'Required key "UpdatePrinterRequest[device_name]" has a null value in JSON.');
         assert(json.containsKey(r'enabled'), 'Required key "UpdatePrinterRequest[enabled]" is missing from JSON.');
         assert(json.containsKey(r'ip_address'), 'Required key "UpdatePrinterRequest[ip_address]" is missing from JSON.');
         assert(json[r'ip_address'] != null, 'Required key "UpdatePrinterRequest[ip_address]" has a null value in JSON.');
@@ -96,6 +120,9 @@ class UpdatePrinterRequest {
       }());
 
       return UpdatePrinterRequest(
+        connectionType: mapValueOfType<String>(json, r'connection_type')!,
+        deviceAddress: mapValueOfType<String>(json, r'device_address')!,
+        deviceName: mapValueOfType<String>(json, r'device_name')!,
         enabled: mapValueOfType<bool>(json, r'enabled'),
         ipAddress: mapValueOfType<String>(json, r'ip_address')!,
         name: mapValueOfType<String>(json, r'name')!,
@@ -149,6 +176,9 @@ class UpdatePrinterRequest {
 
   /// The list of required keys that must be present in a JSON.
   static const requiredKeys = <String>{
+    'connection_type',
+    'device_address',
+    'device_name',
     'enabled',
     'ip_address',
     'name',

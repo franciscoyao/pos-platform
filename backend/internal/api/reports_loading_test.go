@@ -435,4 +435,47 @@ func TestRestaurantReportBatchMatchesLegacyAndReducesQueries(t *testing.T) {
 	if sh := shiftsByID[shift2.String()]; sh.CashSalesCents != 4000 || sh.CashRefundsCents != 1500 || sh.PayInCents != 1500 || sh.PayOutCents != 250 || sh.ExpectedClosingCents != 10000+4000-1500+1500-250 {
 		t.Fatalf("unexpected second shift row: %+v", sh)
 	}
+
+	analyticsRaw := env.request(http.MethodGet, "/api/v1/reports/analytics?from="+fromDay.Format("2006-01-02")+"&to="+toDay.Format("2006-01-02"), nil, true, http.StatusOK)
+	analytics := decodeJSONBody[analyticsDTO](t, analyticsRaw)
+	if analytics.RestaurantCount != 2 || analytics.Timezone != "multi" || analytics.Currency != "EUR" {
+		t.Fatalf("unexpected analytics header: count=%d timezone=%q currency=%q", analytics.RestaurantCount, analytics.Timezone, analytics.Currency)
+	}
+	wantProducts := []analyticsProductDTO{
+		{Name: "Item A", NameEn: "Item A", Quantity: 5, NetCents: 27500},
+		{Name: "Item B", NameEn: "Item B", Quantity: 2, NetCents: 11000},
+	}
+	if !reflect.DeepEqual(analytics.TopProducts, wantProducts) {
+		t.Fatalf("unexpected top products: got %+v want %+v", analytics.TopProducts, wantProducts)
+	}
+	if len(analytics.Hourly) != 24 || len(analytics.Weekday) != 7 {
+		t.Fatalf("unexpected analytics bucket sizes: hourly=%d weekday=%d", len(analytics.Hourly), len(analytics.Weekday))
+	}
+	var hourlyNet, weekdayNet, weekdayBills int64
+	for _, row := range analytics.Hourly {
+		hourlyNet += row.NetCents
+	}
+	for _, row := range analytics.Weekday {
+		weekdayNet += row.NetCents
+		weekdayBills += row.Bills
+	}
+	if hourlyNet != 38000 || weekdayNet != 38000 || weekdayBills != 5 {
+		t.Fatalf("unexpected analytics totals: hourlyNet=%d weekdayNet=%d weekdayBills=%d", hourlyNet, weekdayNet, weekdayBills)
+	}
+	if row := analytics.Hourly[0]; row.NetCents != 1500 || row.Bills != 1 {
+		t.Fatalf("unexpected hour 0 row: %+v", row)
+	}
+	if row := analytics.Hourly[12]; row.NetCents != 3000 || row.Bills != 1 {
+		t.Fatalf("unexpected hour 12 row: %+v", row)
+	}
+	if row := analytics.Hourly[23]; row.NetCents != 33500 || row.Bills != 3 {
+		t.Fatalf("unexpected hour 23 row: %+v", row)
+	}
+	wantChannels := []analyticsChannelDTO{
+		{Type: "dine_in", Bills: 5, NetCents: 38000, AverageTicketCents: 7600},
+		{Type: "takeaway", Bills: 0, NetCents: 0, AverageTicketCents: 0},
+	}
+	if !reflect.DeepEqual(analytics.Channels, wantChannels) {
+		t.Fatalf("unexpected channels: got %+v want %+v", analytics.Channels, wantChannels)
+	}
 }

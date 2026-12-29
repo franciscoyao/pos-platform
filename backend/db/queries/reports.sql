@@ -226,3 +226,72 @@ JOIN unnest(sqlc.arg(range_ends)::timestamptz[]) WITH ORDINALITY AS re(range_end
 WHERE s.opened_at < re.range_end
   AND COALESCE(s.closed_at, now()) >= rs.range_start
 ORDER BY s.restaurant_id, s.opened_at, s.id;
+
+-- name: ReportTopProductsForRestaurants :many
+SELECT
+    b.restaurant_id,
+    COALESCE(bi.product_id::text, '')::text AS product_id,
+    bi.name_pt AS name_pt,
+    bi.name_en AS name_en,
+    SUM(bi.quantity)::bigint AS quantity,
+    SUM(bi.line_total_cents)::bigint AS net_cents
+FROM bills b
+JOIN bill_items bi ON bi.bill_id = b.id
+JOIN unnest(sqlc.arg(restaurant_ids)::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest(sqlc.arg(range_starts)::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest(sqlc.arg(range_ends)::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, COALESCE(bi.product_id::text, ''), bi.name_pt, bi.name_en
+ORDER BY b.restaurant_id, SUM(bi.quantity) DESC, SUM(bi.line_total_cents) DESC, bi.name_pt;
+
+-- name: ReportHourlyForRestaurants :many
+SELECT
+    b.restaurant_id,
+    EXTRACT(HOUR FROM COALESCE(b.closed_at, b.updated_at, b.created_at) AT TIME ZONE rt.timezone)::int AS hour_of_day,
+    COALESCE(SUM(b.total_cents), 0)::bigint AS net_cents,
+    COUNT(*)::bigint AS bills
+FROM bills b
+JOIN unnest(sqlc.arg(restaurant_ids)::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest(sqlc.arg(range_starts)::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest(sqlc.arg(range_ends)::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+JOIN unnest(sqlc.arg(timezones)::text[]) WITH ORDINALITY AS rt(timezone, ord) ON rt.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, rt.timezone, 2
+ORDER BY b.restaurant_id, 2;
+
+-- name: ReportWeekdayForRestaurants :many
+SELECT
+    b.restaurant_id,
+    EXTRACT(DOW FROM COALESCE(b.closed_at, b.updated_at, b.created_at) AT TIME ZONE rt.timezone)::int AS weekday,
+    COALESCE(SUM(b.total_cents), 0)::bigint AS net_cents,
+    COUNT(*)::bigint AS bills
+FROM bills b
+JOIN unnest(sqlc.arg(restaurant_ids)::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest(sqlc.arg(range_starts)::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest(sqlc.arg(range_ends)::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+JOIN unnest(sqlc.arg(timezones)::text[]) WITH ORDINALITY AS rt(timezone, ord) ON rt.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, rt.timezone, 2
+ORDER BY b.restaurant_id, 2;
+
+-- name: ReportChannelForRestaurants :many
+SELECT
+    b.restaurant_id,
+    b.type AS bill_type,
+    COUNT(*)::bigint AS bills,
+    COALESCE(SUM(b.total_cents), 0)::bigint AS net_cents
+FROM bills b
+JOIN unnest(sqlc.arg(restaurant_ids)::uuid[]) WITH ORDINALITY AS rr(restaurant_id, ord) ON b.restaurant_id = rr.restaurant_id
+JOIN unnest(sqlc.arg(range_starts)::timestamptz[]) WITH ORDINALITY AS rs(range_start, ord) ON rs.ord = rr.ord
+JOIN unnest(sqlc.arg(range_ends)::timestamptz[]) WITH ORDINALITY AS re(range_end, ord) ON re.ord = rr.ord
+WHERE b.status IN ('paid', 'closed')
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) >= rs.range_start
+  AND COALESCE(b.closed_at, b.updated_at, b.created_at) < re.range_end
+GROUP BY b.restaurant_id, b.type
+ORDER BY b.restaurant_id, b.type;

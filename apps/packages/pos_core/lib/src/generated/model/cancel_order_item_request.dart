@@ -111,3 +111,4 @@ class CancelOrderItemRequest {
   static const requiredKeys = <String>{
   };
 }
+

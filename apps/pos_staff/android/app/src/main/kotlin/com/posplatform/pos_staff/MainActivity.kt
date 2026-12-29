@@ -77,6 +77,15 @@ class MainActivity : FlutterActivity() {
 
     // --- Bluetooth -----------------------------------------------------------
 
+    private fun hasBluetoothScanPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
     private fun hasBluetoothPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
@@ -190,7 +199,14 @@ class MainActivity : FlutterActivity() {
                     val adapter = manager.adapter ?: throw IOException("Bluetooth is not supported")
                     if (!adapter.isEnabled) throw IOException("Bluetooth is turned off")
                     val device = adapter.getRemoteDevice(mac)
-                    adapter.cancelDiscovery()
+                    // cancelDiscovery() requires BLUETOOTH_SCAN on Android 12+; guard it
+                    // so printing to paired devices never throws SecurityException.
+                    if (hasBluetoothScanPermission()) {
+                        try {
+                            adapter.cancelDiscovery()
+                        } catch (_: SecurityException) {
+                        }
+                    }
 
                     // Try secure SPP first; fall back to insecure RFCOMM because some
                     // Android tablets require it for Epson TM-m30II Classic Bluetooth.

@@ -295,6 +295,64 @@ class BillingApi {
     return null;
   }
 
+  /// Render a non-fiscal receipt as ESC/POS bytes for a local printer
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] billId (required):
+  ///
+  /// * [GetReceiptPayloadRequest] getReceiptPayloadRequest (required):
+  Future<Response> getReceiptPayloadWithHttpInfo(String billId, GetReceiptPayloadRequest getReceiptPayloadRequest, { Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/api/v1/bills/{billId}/receipt-payload'
+      .replaceAll('{billId}', billId);
+
+    // ignore: prefer_final_locals
+    Object? postBody = getReceiptPayloadRequest;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Render a non-fiscal receipt as ESC/POS bytes for a local printer
+  ///
+  /// Parameters:
+  ///
+  /// * [String] billId (required):
+  ///
+  /// * [GetReceiptPayloadRequest] getReceiptPayloadRequest (required):
+  Future<ReceiptPayloadDTO?> getReceiptPayload(String billId, GetReceiptPayloadRequest getReceiptPayloadRequest, { Future<void>? abortTrigger, }) async {
+    final response = await getReceiptPayloadWithHttpInfo(billId, getReceiptPayloadRequest, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'ReceiptPayloadDTO',) as ReceiptPayloadDTO;
+    
+    }
+    return null;
+  }
+
   /// List open, paid or closed bills for the cashier
   ///
   /// Note: This method returns the HTTP [Response].

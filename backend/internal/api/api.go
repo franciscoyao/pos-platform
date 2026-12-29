@@ -141,6 +141,7 @@ func RegisterRoutes(router chi.Router, deps Deps) huma.API {
 	s.registerPublicReservations(h)
 	s.registerReservations(h)
 	s.registerReports(h)
+	s.registerAnalytics(h)
 	s.registerBinaryRoutes(router)
 	s.registerWebSocket(router)
 	s.registerEvents(h)

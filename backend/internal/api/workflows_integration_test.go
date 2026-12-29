@@ -253,7 +253,8 @@ func (e *testEnv) createTable(zoneID, label string, capacity, x, y int) string {
 func (e *testEnv) createPrinter(name, ip string, port int, station string, width int) string {
 	e.t.Helper()
 	raw := e.request(http.MethodPost, "/api/v1/restaurants/"+e.restaurantID+"/printers", map[string]any{
-		"name": name, "ip_address": ip, "port": port, "station": station, "paper_width_mm": width, "enabled": true,
+		"name": name, "connection_type": "lan", "ip_address": ip, "port": port,
+		"device_address": "", "device_name": "", "station": station, "paper_width_mm": width, "enabled": true,
 	}, true, http.StatusCreated)
 	dto := decodeJSONBody[printerDTO](e.t, raw)
 	return dto.ID

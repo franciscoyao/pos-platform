@@ -26,6 +26,7 @@ class _ReportsPageState extends State<ReportsPage> with AutoRefreshMixin<Reports
 
   String _restaurantId = '';
   Map<String, dynamic>? _report;
+  Map<String, dynamic>? _analytics;
   bool _loading = true;
   bool _exporting = false;
   String? _error;
@@ -80,9 +81,14 @@ class _ReportsPageState extends State<ReportsPage> with AutoRefreshMixin<Reports
         '/api/v1/reports/sales',
         query: query.isEmpty ? null : query,
       );
+      final analyticsData = await _session.api.getJson(
+        '/api/v1/reports/analytics',
+        query: query.isEmpty ? null : query,
+      );
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _report = jsonMap(data);
+        _analytics = jsonMap(analyticsData);
         _error = null;
       });
     } on PosApiException catch (error) {
@@ -177,6 +183,12 @@ class _ReportsPageState extends State<ReportsPage> with AutoRefreshMixin<Reports
               child: PosLoadingIndicator(label: 'A carregar relatório…'),
             ),
           if (report != null) _reportContent(context, report),
+          if (report != null &&
+              _analytics != null &&
+              _analyticsHasActivity(_analytics!)) ...[
+            const SizedBox(height: 24),
+            _analyticsContent(context, _analytics!),
+          ],
         ],
       ),
     );
@@ -649,6 +661,146 @@ class _ReportsPageState extends State<ReportsPage> with AutoRefreshMixin<Reports
     if (value is num) return DataCell(Text(formatCents(value)));
     return DataCell(Text('$value'));
   }
+
+  Widget _analyticsContent(BuildContext context, Map<String, dynamic> analytics) {
+    final topProducts = jsonMapList(analytics['top_products']);
+    final hourly = jsonMapList(analytics['hourly']);
+    final weekday = jsonMapList(analytics['weekday']);
+    final channels = jsonMapList(analytics['channels']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Análise', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 4),
+        const Text(
+          'Padrões de venda das contas liquidadas no período selecionado.',
+          style: TextStyle(fontSize: 12, color: PosColors.textSecondary),
+        ),
+        const SizedBox(height: 16),
+        _topProductsCard(context, topProducts),
+        const SizedBox(height: 16),
+        _hourlyCard(context, hourly),
+        const SizedBox(height: 16),
+        _weekdayCard(context, weekday),
+        const SizedBox(height: 16),
+        _channelCard(context, channels),
+      ],
+    );
+  }
+
+  Widget _topProductsCard(BuildContext context, List<Map<String, dynamic>> products) {
+    return _tableCard(
+      context,
+      title: 'Produtos mais vendidos',
+      subtitle: 'Quantidade e receita líquida dos artigos em contas liquidadas no período.',
+      child: products.isEmpty
+          ? const Text('Sem artigos vendidos no período.', style: TextStyle(color: PosColors.textSecondary))
+          : _scrollableTable(
+              DataTable(
+                columnSpacing: 22,
+                headingRowHeight: 40,
+                dataRowMinHeight: 40,
+                dataRowMaxHeight: 46,
+                columns: const [
+                  DataColumn(label: Text('Artigo')),
+                  DataColumn(label: Text('Quantidade'), numeric: true),
+                  DataColumn(label: Text('Receita líquida'), numeric: true),
+                ],
+                rows: [
+                  for (final row in products)
+                    DataRow(cells: [
+                      DataCell(Text(analyticsProductLabel(row))),
+                      DataCell(Text('${jsonInt(row, 'quantity')}')),
+                      _moneyCell(row, 'net_cents'),
+                    ]),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _hourlyCard(BuildContext context, List<Map<String, dynamic>> hourly) {
+    final values = [for (final row in hourly) jsonInt(row, 'net_cents')];
+    final labels = [for (final row in hourly) '${jsonInt(row, 'hour')}'];
+    final total = values.fold<int>(0, (sum, value) => sum + value);
+    return PosCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Vendas por hora', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text(
+            'Receita líquida por hora local do dia · apenas contas pagas ou fechadas.',
+            style: TextStyle(fontSize: 12, color: PosColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 190,
+            child: total == 0
+                ? const Center(child: Text('Sem vendas horárias', style: TextStyle(color: PosColors.textSecondary)))
+                : _MiniBarChart(labels: labels, values: values, labelEvery: 3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _weekdayCard(BuildContext context, List<Map<String, dynamic>> weekday) {
+    final values = [for (final row in weekday) jsonInt(row, 'net_cents')];
+    final labels = [for (final row in weekday) weekdayShortLabel(jsonInt(row, 'weekday'))];
+    final total = values.fold<int>(0, (sum, value) => sum + value);
+    return PosCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Vendas por dia da semana', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text(
+            'Receita líquida por dia da semana local · apenas contas pagas ou fechadas.',
+            style: TextStyle(fontSize: 12, color: PosColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 190,
+            child: total == 0
+                ? const Center(child: Text('Sem vendas no período', style: TextStyle(color: PosColors.textSecondary)))
+                : _MiniBarChart(labels: labels, values: values),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _channelCard(BuildContext context, List<Map<String, dynamic>> channels) {
+    return _tableCard(
+      context,
+      title: 'Canal de venda',
+      subtitle: 'Contas liquidadas por tipo de serviço, com ticket médio.',
+      child: _scrollableTable(
+        DataTable(
+          columnSpacing: 22,
+          headingRowHeight: 40,
+          dataRowMinHeight: 40,
+          dataRowMaxHeight: 46,
+          columns: const [
+            DataColumn(label: Text('Canal')),
+            DataColumn(label: Text('Contas'), numeric: true),
+            DataColumn(label: Text('Receita líquida'), numeric: true),
+            DataColumn(label: Text('Ticket médio'), numeric: true),
+          ],
+          rows: [
+            for (final row in channels)
+              DataRow(cells: [
+                DataCell(Text(billTypeLabel(jsonString(row, 'type')))),
+                DataCell(Text('${jsonInt(row, 'bills')}')),
+                _moneyCell(row, 'net_cents'),
+                _moneyCell(row, 'average_ticket_cents'),
+              ]),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 String _shiftStatusLabel(String status) {
@@ -668,6 +820,158 @@ String _shortTimestamp(String raw) {
   final dot = normalized.indexOf('.');
   final noFraction = dot > 0 ? normalized.substring(0, dot) : normalized;
   return noFraction.endsWith('Z') ? noFraction.substring(0, noFraction.length - 1) : noFraction;
+}
+
+bool _analyticsHasActivity(Map<String, dynamic> analytics) {
+  if (jsonMapList(analytics['top_products']).isNotEmpty) return true;
+  for (final row in jsonMapList(analytics['hourly'])) {
+    if (jsonInt(row, 'bills') != 0) return true;
+  }
+  for (final row in jsonMapList(analytics['channels'])) {
+    if (jsonInt(row, 'bills') != 0) return true;
+  }
+  return false;
+}
+
+String analyticsProductLabel(Map<String, dynamic> row) {
+  final pt = jsonString(row, 'name');
+  if (pt.isNotEmpty) return pt;
+  final en = jsonString(row, 'name_en');
+  return en.isNotEmpty ? en : '—';
+}
+
+String weekdayShortLabel(int weekday) {
+  switch (weekday) {
+    case 0:
+      return 'Dom';
+    case 1:
+      return 'Seg';
+    case 2:
+      return 'Ter';
+    case 3:
+      return 'Qua';
+    case 4:
+      return 'Qui';
+    case 5:
+      return 'Sex';
+    case 6:
+      return 'Sáb';
+    default:
+      return '$weekday';
+  }
+}
+
+String billTypeLabel(String type) {
+  switch (type) {
+    case 'dine_in':
+      return 'Sala';
+    case 'takeaway':
+      return 'Takeaway';
+    default:
+      return type;
+  }
+}
+
+class _MiniBarChart extends StatelessWidget {
+  const _MiniBarChart({required this.labels, required this.values, this.labelEvery = 1});
+
+  final List<String> labels;
+  final List<int> values;
+  final int labelEvery;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => CustomPaint(
+        size: Size(constraints.maxWidth, constraints.maxHeight),
+        painter: _MiniBarPainter(labels: labels, values: values, labelEvery: labelEvery),
+      ),
+    );
+  }
+}
+
+class _MiniBarPainter extends CustomPainter {
+  _MiniBarPainter({required this.labels, required this.values, required this.labelEvery});
+
+  final List<String> labels;
+  final List<int> values;
+  final int labelEvery;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 8.0;
+    const right = 8.0;
+    const top = 14.0;
+    const bottom = 26.0;
+    final chartWidth = math.max(1.0, size.width - left - right);
+    final chartHeight = math.max(1.0, size.height - top - bottom);
+    final baseline = top + chartHeight;
+    final gridPaint = Paint()
+      ..color = PosColors.border
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 2; i++) {
+      final y = top + chartHeight * i / 2;
+      canvas.drawLine(Offset(left, y), Offset(left + chartWidth, y), gridPaint);
+    }
+
+    var maxValue = 0;
+    for (final value in values) {
+      if (value > maxValue) maxValue = value;
+    }
+    if (maxValue <= 0) maxValue = 1;
+
+    final count = values.length;
+    final slot = chartWidth / math.max(count, 1);
+    final barWidth = math.min(34.0, math.max(3.0, slot * 0.62));
+    final barPaint = Paint()..color = PosColors.blue;
+    final zeroPaint = Paint()..color = PosColors.border;
+    final every = labelEvery < 1 ? 1 : labelEvery;
+
+    for (var i = 0; i < count; i++) {
+      final value = values[i];
+      final height = value <= 0 ? 0.0 : chartHeight * (value / maxValue);
+      final centerX = left + slot * (i + 0.5);
+      if (height <= 0) {
+        canvas.drawRect(
+          Rect.fromLTWH(centerX - barWidth / 2, baseline - 2, barWidth, 2),
+          zeroPaint,
+        );
+      } else {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+              centerX - barWidth / 2,
+              baseline - height,
+              barWidth,
+              height < 1 ? 1.0 : height,
+            ),
+            const Radius.circular(4),
+          ),
+          barPaint,
+        );
+      }
+
+      if (i % every == 0 || i == count - 1) {
+        final label = i < labels.length ? labels[i] : '';
+        final painter = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: const TextStyle(fontSize: 10, color: PosColors.textSecondary),
+          ),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout(maxWidth: math.max(slot, 30));
+        var dx = centerX - painter.width / 2;
+        if (dx < 0) dx = 0;
+        if (dx + painter.width > size.width) dx = size.width - painter.width;
+        painter.paint(canvas, Offset(dx, baseline + 6));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniBarPainter oldDelegate) =>
+      oldDelegate.values != values || oldDelegate.labels != labels;
 }
 
 class _DailySalesChart extends StatelessWidget {

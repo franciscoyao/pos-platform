@@ -132,7 +132,7 @@ class PrintingApi {
     return null;
   }
 
-  /// Configure an Epson TM-m30II compatible network printer
+  /// Configure an ESC/POS printer (LAN, Wi-Fi, Bluetooth or USB)
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -168,7 +168,7 @@ class PrintingApi {
     );
   }
 
-  /// Configure an Epson TM-m30II compatible network printer
+  /// Configure an ESC/POS printer (LAN, Wi-Fi, Bluetooth or USB)
   ///
   /// Parameters:
   ///

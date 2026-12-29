@@ -577,3 +577,306 @@ func (s *server) registerReports(h huma.API) {
 		}}, nil
 	})
 }
+
+const analyticsTopProductLimit = 10
+
+type analyticsProductDTO struct {
+	Name     string `json:"name"`
+	NameEn   string `json:"name_en"`
+	Quantity int64  `json:"quantity"`
+	NetCents int64  `json:"net_cents"`
+}
+
+type analyticsHourDTO struct {
+	Hour     int   `json:"hour"`
+	NetCents int64 `json:"net_cents"`
+	Bills    int64 `json:"bills"`
+}
+
+type analyticsWeekdayDTO struct {
+	Weekday  int   `json:"weekday"`
+	NetCents int64 `json:"net_cents"`
+	Bills    int64 `json:"bills"`
+}
+
+type analyticsChannelDTO struct {
+	Type               string `json:"type"`
+	Bills              int64  `json:"bills"`
+	NetCents           int64  `json:"net_cents"`
+	AverageTicketCents int64  `json:"average_ticket_cents"`
+}
+
+type analyticsDTO struct {
+	RestaurantID    *string               `json:"restaurant_id"`
+	RestaurantCount int                   `json:"restaurant_count"`
+	From            string                `json:"from"`
+	To              string                `json:"to"`
+	Timezone        string                `json:"timezone"`
+	Currency        string                `json:"currency"`
+	GeneratedAt     time.Time             `json:"generated_at"`
+	TopProducts     []analyticsProductDTO `json:"top_products"`
+	Hourly          []analyticsHourDTO    `json:"hourly"`
+	Weekday         []analyticsWeekdayDTO `json:"weekday"`
+	Channels        []analyticsChannelDTO `json:"channels"`
+}
+
+type restaurantAnalyticsRows struct {
+	productRows []sqlc.ReportTopProductsForRestaurantsRow
+	hourRows    []sqlc.ReportHourlyForRestaurantsRow
+	weekdayRows []sqlc.ReportWeekdayForRestaurantsRow
+	channelRows []sqlc.ReportChannelForRestaurantsRow
+}
+
+func loadRestaurantAnalyticsRows(ctx context.Context, q *sqlc.Queries, restaurants []sqlc.Restaurant, fromDay, toDay time.Time, overrideLoc *time.Location) (map[uuid.UUID]*restaurantAnalyticsRows, error) {
+	out := make(map[uuid.UUID]*restaurantAnalyticsRows, len(restaurants))
+	if len(restaurants) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, 0, len(restaurants))
+	starts := make([]time.Time, 0, len(restaurants))
+	ends := make([]time.Time, 0, len(restaurants))
+	timezones := make([]string, 0, len(restaurants))
+	for _, rest := range restaurants {
+		boundaryLoc := restaurantLocation(rest)
+		groupTZ := rest.Timezone
+		if overrideLoc != nil {
+			boundaryLoc = overrideLoc
+			groupTZ = overrideLoc.String()
+		}
+		start, end := reportBoundsFor(fromDay, toDay, boundaryLoc)
+		ids = append(ids, rest.ID)
+		starts = append(starts, start)
+		ends = append(ends, end)
+		timezones = append(timezones, groupTZ)
+		out[rest.ID] = &restaurantAnalyticsRows{}
+	}
+	productRows, err := q.ReportTopProductsForRestaurants(ctx, sqlc.ReportTopProductsForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range productRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.productRows = append(data.productRows, row)
+		}
+	}
+	hourRows, err := q.ReportHourlyForRestaurants(ctx, sqlc.ReportHourlyForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends, Timezones: timezones,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range hourRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.hourRows = append(data.hourRows, row)
+		}
+	}
+	weekdayRows, err := q.ReportWeekdayForRestaurants(ctx, sqlc.ReportWeekdayForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends, Timezones: timezones,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range weekdayRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.weekdayRows = append(data.weekdayRows, row)
+		}
+	}
+	channelRows, err := q.ReportChannelForRestaurants(ctx, sqlc.ReportChannelForRestaurantsParams{
+		RestaurantIds: ids, RangeStarts: starts, RangeEnds: ends,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range channelRows {
+		if data := out[row.RestaurantID]; data != nil {
+			data.channelRows = append(data.channelRows, row)
+		}
+	}
+	return out, nil
+}
+
+func (s *server) registerAnalytics(h huma.API) {
+	huma.Register(h, huma.Operation{
+		OperationID: "getSalesAnalytics",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/reports/analytics",
+		Summary:     "Settled-sales analytics: top products, hourly and weekday profiles, and channel mix",
+		Tags:        []string{"reports"},
+	}, func(ctx context.Context, input *struct {
+		RestaurantID string `query:"restaurantId"`
+		From         string `query:"from"`
+		To           string `query:"to"`
+		Timezone     string `query:"timezone"`
+	}) (*struct{ Body analyticsDTO }, error) {
+		user, err := s.requireAuth(ctx)
+		if err != nil {
+			return nil, err
+		}
+		restaurants, err := s.reportRestaurants(ctx, user, input.RestaurantID)
+		if err != nil {
+			return nil, err
+		}
+		restIDPtr := (*string)(nil)
+		if strings.TrimSpace(input.RestaurantID) != "" && len(restaurants) == 1 {
+			id := restaurants[0].ID.String()
+			restIDPtr = &id
+		}
+
+		var overrideLoc *time.Location
+		overrideName := ""
+		if tzRaw := strings.TrimSpace(input.Timezone); tzRaw != "" {
+			loc, err := time.LoadLocation(tzRaw)
+			if err != nil {
+				return nil, errUnprocessable("timezone must be a valid IANA timezone")
+			}
+			overrideLoc = loc
+			overrideName = loc.String()
+		}
+
+		primaryLoc := time.UTC
+		timezoneLabel := "UTC"
+		if len(restaurants) > 0 {
+			primaryLoc = restaurantLocation(restaurants[0])
+			timezoneLabel = restaurants[0].Timezone
+			if len(restaurants) > 1 {
+				timezoneLabel = "multi"
+			}
+		}
+		if overrideLoc != nil {
+			primaryLoc = overrideLoc
+			timezoneLabel = overrideName
+		}
+		fromDay, toDay, err := reportDateRange(input.From, input.To, primaryLoc)
+		if err != nil {
+			return nil, err
+		}
+
+		currency := "EUR"
+		if len(restaurants) > 0 {
+			currency = restaurants[0].Currency
+			for _, r := range restaurants[1:] {
+				if r.Currency != currency {
+					return nil, errUnprocessable("all selected restaurants must use the same currency for a consolidated report")
+				}
+			}
+		}
+
+		rowsByRestaurant, err := loadRestaurantAnalyticsRows(ctx, s.q, restaurants, fromDay, toDay, overrideLoc)
+		if err != nil {
+			return nil, errInternal(err)
+		}
+
+		hourly := make([]analyticsHourDTO, 24)
+		for i := range hourly {
+			hourly[i].Hour = i
+		}
+		weekday := make([]analyticsWeekdayDTO, 7)
+		for i := range weekday {
+			weekday[i].Weekday = i
+		}
+		type productTotals struct {
+			namePt   string
+			nameEn   string
+			quantity int64
+			netCents int64
+		}
+		products := map[string]*productTotals{}
+		productOrder := make([]string, 0)
+		channels := map[string]*analyticsChannelDTO{}
+		channelOrder := make([]string, 0, 2)
+		ensureChannel := func(typ string) *analyticsChannelDTO {
+			if entry, ok := channels[typ]; ok {
+				return entry
+			}
+			entry := &analyticsChannelDTO{Type: typ}
+			channels[typ] = entry
+			channelOrder = append(channelOrder, typ)
+			return entry
+		}
+		ensureChannel("dine_in")
+		ensureChannel("takeaway")
+
+		for _, rest := range restaurants {
+			rows := rowsByRestaurant[rest.ID]
+			if rows == nil {
+				continue
+			}
+			for _, row := range rows.productRows {
+				key := row.ProductID
+				if key == "" {
+					key = "name:" + strings.ToLower(strings.TrimSpace(row.NamePt))
+				} else {
+					key = "id:" + key
+				}
+				entry := products[key]
+				if entry == nil {
+					entry = &productTotals{namePt: row.NamePt, nameEn: row.NameEn}
+					products[key] = entry
+					productOrder = append(productOrder, key)
+				}
+				entry.quantity += row.Quantity
+				entry.netCents += row.NetCents
+				if entry.namePt == "" {
+					entry.namePt = row.NamePt
+				}
+				if entry.nameEn == "" {
+					entry.nameEn = row.NameEn
+				}
+			}
+			for _, row := range rows.hourRows {
+				if row.HourOfDay >= 0 && row.HourOfDay < 24 {
+					hourly[row.HourOfDay].NetCents += row.NetCents
+					hourly[row.HourOfDay].Bills += row.Bills
+				}
+			}
+			for _, row := range rows.weekdayRows {
+				if row.Weekday >= 0 && row.Weekday < 7 {
+					weekday[row.Weekday].NetCents += row.NetCents
+					weekday[row.Weekday].Bills += row.Bills
+				}
+			}
+			for _, row := range rows.channelRows {
+				entry := ensureChannel(row.BillType)
+				entry.Bills += row.Bills
+				entry.NetCents += row.NetCents
+			}
+		}
+
+		productList := make([]analyticsProductDTO, 0, len(productOrder))
+		for _, key := range productOrder {
+			entry := products[key]
+			productList = append(productList, analyticsProductDTO{
+				Name: entry.namePt, NameEn: entry.nameEn,
+				Quantity: entry.quantity, NetCents: entry.netCents,
+			})
+		}
+		sort.Slice(productList, func(i, j int) bool {
+			if productList[i].Quantity != productList[j].Quantity {
+				return productList[i].Quantity > productList[j].Quantity
+			}
+			if productList[i].NetCents != productList[j].NetCents {
+				return productList[i].NetCents > productList[j].NetCents
+			}
+			return productList[i].Name < productList[j].Name
+		})
+		if len(productList) > analyticsTopProductLimit {
+			productList = productList[:analyticsTopProductLimit]
+		}
+
+		channelList := make([]analyticsChannelDTO, 0, len(channelOrder))
+		for _, typ := range channelOrder {
+			entry := channels[typ]
+			entry.AverageTicketCents = reportAverageTicket(entry.NetCents, entry.Bills)
+			channelList = append(channelList, *entry)
+		}
+
+		return &struct{ Body analyticsDTO }{Body: analyticsDTO{
+			RestaurantID: restIDPtr, RestaurantCount: len(restaurants),
+			From: fromDay.Format("2006-01-02"), To: toDay.Format("2006-01-02"),
+			Timezone: timezoneLabel, Currency: currency, GeneratedAt: time.Now().UTC(),
+			TopProducts: productList, Hourly: hourly, Weekday: weekday, Channels: channelList,
+		}}, nil
+	})
+}

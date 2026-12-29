@@ -124,3 +124,4 @@ class PaymentAllocationDTO {
     'name_pt',
   };
 }
+

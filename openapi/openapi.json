@@ -30,6 +30,186 @@
         ],
         "type": "object"
       },
+      "AnalyticsChannelDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "average_ticket_cents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "bills": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "net_cents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "bills",
+          "net_cents",
+          "average_ticket_cents"
+        ],
+        "type": "object"
+      },
+      "AnalyticsDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsChannelDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hourly": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsHourDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "restaurant_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "restaurant_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "top_products": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsProductDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "weekday": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsWeekdayDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "restaurant_id",
+          "restaurant_count",
+          "from",
+          "to",
+          "timezone",
+          "currency",
+          "generated_at",
+          "top_products",
+          "hourly",
+          "weekday",
+          "channels"
+        ],
+        "type": "object"
+      },
+      "AnalyticsHourDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "bills": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "hour": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "net_cents": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "net_cents",
+          "bills"
+        ],
+        "type": "object"
+      },
+      "AnalyticsProductDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "name_en": {
+            "type": "string"
+          },
+          "net_cents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "quantity": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "name_en",
+          "quantity",
+          "net_cents"
+        ],
+        "type": "object"
+      },
+      "AnalyticsWeekdayDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "bills": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "net_cents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "weekday": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday",
+          "net_cents",
+          "bills"
+        ],
+        "type": "object"
+      },
       "BillDetailDTO": {
         "additionalProperties": false,
         "properties": {
@@ -549,6 +729,15 @@
           "payload_base64": {
             "type": "string"
           },
+          "printer_connection_type": {
+            "type": "string"
+          },
+          "printer_device_address": {
+            "type": "string"
+          },
+          "printer_device_name": {
+            "type": "string"
+          },
           "printer_ip": {
             "type": "string"
           },
@@ -562,8 +751,11 @@
         },
         "required": [
           "payload_base64",
+          "printer_connection_type",
           "printer_ip",
           "printer_port",
+          "printer_device_address",
+          "printer_device_name",
           "paper_width_mm",
           "printer_name"
         ],
@@ -705,6 +897,15 @@
       "CreatePrinterRequest": {
         "additionalProperties": false,
         "properties": {
+          "connection_type": {
+            "type": "string"
+          },
+          "device_address": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
           "enabled": {
             "type": [
               "boolean",
@@ -731,8 +932,11 @@
         },
         "required": [
           "name",
+          "connection_type",
           "ip_address",
           "port",
+          "device_address",
+          "device_name",
           "station",
           "paper_width_mm",
           "enabled"
@@ -2882,8 +3086,17 @@
       "PrinterDTO": {
         "additionalProperties": false,
         "properties": {
+          "connection_type": {
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "device_address": {
+            "type": "string"
+          },
+          "device_name": {
             "type": "string"
           },
           "enabled": {
@@ -2921,8 +3134,11 @@
           "id",
           "restaurant_id",
           "name",
+          "connection_type",
           "ip_address",
           "port",
+          "device_address",
+          "device_name",
           "station",
           "paper_width_mm",
           "enabled",
@@ -6776,6 +6992,15 @@
       "UpdatePrinterRequest": {
         "additionalProperties": false,
         "properties": {
+          "connection_type": {
+            "type": "string"
+          },
+          "device_address": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
           "enabled": {
             "type": [
               "boolean",
@@ -6802,8 +7027,11 @@
         },
         "required": [
           "name",
+          "connection_type",
           "ip_address",
           "port",
+          "device_address",
+          "device_name",
           "station",
           "paper_width_mm",
           "enabled"
@@ -10127,6 +10355,71 @@
         ]
       }
     },
+    "/api/v1/reports/analytics": {
+      "get": {
+        "operationId": "getSalesAnalytics",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "restaurantId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "timezone",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Settled-sales analytics: top products, hourly and weekday profiles, and channel mix",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/api/v1/reports/sales": {
       "get": {
         "operationId": "getSalesReport",
@@ -11863,7 +12156,7 @@
             "description": "Error"
           }
         },
-        "summary": "Configure an Epson TM-m30II compatible network printer",
+        "summary": "Configure an ESC/POS printer (LAN, Wi-Fi, Bluetooth or USB)",
         "tags": [
           "printing"
         ]

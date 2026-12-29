@@ -115,7 +115,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'TableDTO',) as TableDTO;
-
+    
     }
     return null;
   }
@@ -173,7 +173,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'ZoneDTO',) as ZoneDTO;
-
+    
     }
     return null;
   }
@@ -273,7 +273,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'FloorDTO',) as FloorDTO;
-
+    
     }
     return null;
   }
@@ -327,7 +327,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SessionDetailDTO',) as SessionDetailDTO;
-
+    
     }
     return null;
   }
@@ -442,7 +442,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SessionDetailDTO',) as SessionDetailDTO;
-
+    
     }
     return null;
   }
@@ -500,7 +500,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'TableDTO',) as TableDTO;
-
+    
     }
     return null;
   }
@@ -558,7 +558,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SessionDetailDTO',) as SessionDetailDTO;
-
+    
     }
     return null;
   }
@@ -612,7 +612,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SessionDetailDTO',) as SessionDetailDTO;
-
+    
     }
     return null;
   }
@@ -731,7 +731,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SessionDetailDTO',) as SessionDetailDTO;
-
+    
     }
     return null;
   }
@@ -789,7 +789,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'TableDTO',) as TableDTO;
-
+    
     }
     return null;
   }
@@ -847,7 +847,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SessionDetailDTO',) as SessionDetailDTO;
-
+    
     }
     return null;
   }
@@ -905,7 +905,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'SessionDetailDTO',) as SessionDetailDTO;
-
+    
     }
     return null;
   }
@@ -963,7 +963,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'TableDTO',) as TableDTO;
-
+    
     }
     return null;
   }
@@ -1021,7 +1021,7 @@ class TablesApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'ZoneDTO',) as ZoneDTO;
-
+    
     }
     return null;
   }
