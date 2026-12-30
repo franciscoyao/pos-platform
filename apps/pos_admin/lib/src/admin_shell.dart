@@ -2,7 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pos_core/ops.dart';
 import 'package:pos_core/pos_core.dart';
 
+import '../features/ai_intelligence/admin_control_bridge.dart';
+import '../features/ai_intelligence/ai_intelligence_page.dart';
+import '../features/ai_intelligence/local_ai_client.dart';
 import 'admin_sections.dart';
+import 'pages/inventory_page.dart';
 import 'pages/menus_page.dart';
 import 'pages/overview_page.dart';
 import 'pages/printers_page.dart';
@@ -34,6 +38,28 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _selectedIndex = 0;
+  late final LocalAiClient _aiClient;
+  late final AdminControlBridge _controlBridge;
+
+  @override
+  void initState() {
+    super.initState();
+    _aiClient = LocalAiClient();
+    _controlBridge = AdminControlBridge(
+      client: _aiClient,
+      session: widget.session,
+      getCurrentSection: () => AdminSection.values[_selectedIndex],
+      navigateTo: (section) {
+        if (mounted) setState(() => _selectedIndex = section.index);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _aiClient.close();
+    super.dispose();
+  }
 
   static final List<PosNavDestination> _destinations = [
     for (final section in AdminSection.values)
@@ -204,12 +230,18 @@ class _AdminShellState extends State<AdminShell> {
             ),
             RestaurantsPage(session: session),
             MenusPage(session: session),
+            InventoryPage(session: session),
             TablesPage(session: session),
             ReservationsPage(session: session),
             StaffPage(session: session),
             PrintersPage(session: session, monitor: widget.monitor),
             ShiftsPage(session: session),
             ReportsPage(session: session),
+            AiIntelligencePage(
+              session: session,
+              client: _aiClient,
+              onProcessCommands: _controlBridge.processPendingCommands,
+            ),
             SettingsPage(session: session, monitor: widget.monitor),
           ].indexed)
             TickerMode(enabled: index == _selectedIndex, child: page),

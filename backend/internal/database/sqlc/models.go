@@ -11,6 +11,178 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AiSyncCursor struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	StreamName   string    `json:"stream_name"`
+	CursorValue  string    `json:"cursor_value"`
+	LastSyncedAt time.Time `json:"last_synced_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type AiSyncOperation struct {
+	ID             uuid.UUID   `json:"id"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+	IdempotencyKey string      `json:"idempotency_key"`
+	OperationType  string      `json:"operation_type"`
+	Payload        []byte      `json:"payload"`
+	Status         string      `json:"status"`
+	ResultRef      string      `json:"result_ref"`
+	ErrorDetail    string      `json:"error_detail"`
+	CreatedBy      pgtype.UUID `json:"created_by"`
+	CreatedAt      time.Time   `json:"created_at"`
+}
+
+type AnalyticsInventoryPosition struct {
+	RestaurantID      uuid.UUID      `json:"restaurant_id"`
+	IngredientID      uuid.UUID      `json:"ingredient_id"`
+	IngredientName    string         `json:"ingredient_name"`
+	Category          string         `json:"category"`
+	BaseUnit          string         `json:"base_unit"`
+	YieldBps          int32          `json:"yield_bps"`
+	SafetyStockQty    pgtype.Numeric `json:"safety_stock_qty"`
+	ParLevelQty       pgtype.Numeric `json:"par_level_qty"`
+	WasteAllowanceBps int32          `json:"waste_allowance_bps"`
+	StorageState      string         `json:"storage_state"`
+	Location          string         `json:"location"`
+	OnHandQty         pgtype.Numeric `json:"on_hand_qty"`
+	UsableQty         pgtype.Numeric `json:"usable_qty"`
+	BelowSafetyStock  bool           `json:"below_safety_stock"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+}
+
+type AnalyticsPurchaseHistory struct {
+	PurchaseID            uuid.UUID          `json:"purchase_id"`
+	RestaurantID          uuid.UUID          `json:"restaurant_id"`
+	SupplierID            uuid.UUID          `json:"supplier_id"`
+	SupplierName          string             `json:"supplier_name"`
+	Status                string             `json:"status"`
+	InvoiceReference      string             `json:"invoice_reference"`
+	Currency              string             `json:"currency"`
+	OrderedAt             pgtype.Timestamptz `json:"ordered_at"`
+	DeliveredAt           pgtype.Timestamptz `json:"delivered_at"`
+	LocalDate             string             `json:"local_date"`
+	IngredientID          uuid.UUID          `json:"ingredient_id"`
+	IngredientName        string             `json:"ingredient_name"`
+	PackCount             pgtype.Numeric     `json:"pack_count"`
+	PackSize              pgtype.Numeric     `json:"pack_size"`
+	PackUnit              string             `json:"pack_unit"`
+	BaseQuantity          pgtype.Numeric     `json:"base_quantity"`
+	UnitPriceCents        int64              `json:"unit_price_cents"`
+	DiscountBps           int32              `json:"discount_bps"`
+	VatRateBps            int32              `json:"vat_rate_bps"`
+	VatCents              int64              `json:"vat_cents"`
+	LineTotalCents        int64              `json:"line_total_cents"`
+	OrderDeliveryFeeCents int64              `json:"order_delivery_fee_cents"`
+	OrderTotalCents       int64              `json:"order_total_cents"`
+}
+
+type AnalyticsRecipeConsumption struct {
+	RestaurantID    uuid.UUID      `json:"restaurant_id"`
+	LocalDate       string         `json:"local_date"`
+	ProductID       pgtype.UUID    `json:"product_id"`
+	RecipeID        uuid.UUID      `json:"recipe_id"`
+	RecipeVersionID uuid.UUID      `json:"recipe_version_id"`
+	VersionNumber   int32          `json:"version_number"`
+	IngredientID    uuid.UUID      `json:"ingredient_id"`
+	IngredientName  string         `json:"ingredient_name"`
+	BaseUnit        string         `json:"base_unit"`
+	TheoreticalQty  pgtype.Numeric `json:"theoretical_qty"`
+}
+
+type AnalyticsSalesByProduct struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Timezone     string      `json:"timezone"`
+	LocalDate    string      `json:"local_date"`
+	ProductID    pgtype.UUID `json:"product_id"`
+	NamePt       string      `json:"name_pt"`
+	NameEn       string      `json:"name_en"`
+	Channel      string      `json:"channel"`
+	Quantity     int64       `json:"quantity"`
+	NetCents     int64       `json:"net_cents"`
+	VatCents     int64       `json:"vat_cents"`
+}
+
+type AnalyticsSalesByRestaurant struct {
+	RestaurantID       uuid.UUID `json:"restaurant_id"`
+	OrganizationID     uuid.UUID `json:"organization_id"`
+	RestaurantName     string    `json:"restaurant_name"`
+	Currency           string    `json:"currency"`
+	Timezone           string    `json:"timezone"`
+	GrossSalesCents    int64     `json:"gross_sales_cents"`
+	DiscountCents      int64     `json:"discount_cents"`
+	NetSalesCents      int64     `json:"net_sales_cents"`
+	VatCents           int64     `json:"vat_cents"`
+	PaidBills          int64     `json:"paid_bills"`
+	AverageTicketCents int64     `json:"average_ticket_cents"`
+}
+
+type AnalyticsSalesDaily struct {
+	RestaurantID    uuid.UUID `json:"restaurant_id"`
+	RestaurantName  string    `json:"restaurant_name"`
+	Currency        string    `json:"currency"`
+	Timezone        string    `json:"timezone"`
+	LocalDate       string    `json:"local_date"`
+	GrossSalesCents int64     `json:"gross_sales_cents"`
+	DiscountCents   int64     `json:"discount_cents"`
+	NetSalesCents   int64     `json:"net_sales_cents"`
+	VatCents        int64     `json:"vat_cents"`
+	PaidBills       int64     `json:"paid_bills"`
+}
+
+type AnalyticsStockMovement struct {
+	ID             uuid.UUID      `json:"id"`
+	RestaurantID   uuid.UUID      `json:"restaurant_id"`
+	IngredientID   uuid.UUID      `json:"ingredient_id"`
+	IngredientName string         `json:"ingredient_name"`
+	Location       string         `json:"location"`
+	MovementType   string         `json:"movement_type"`
+	QuantityDelta  pgtype.Numeric `json:"quantity_delta"`
+	Unit           string         `json:"unit"`
+	UnitCostCents  *int64         `json:"unit_cost_cents"`
+	Reason         string         `json:"reason"`
+	SourceType     string         `json:"source_type"`
+	SourceRef      string         `json:"source_ref"`
+	OccurredAt     time.Time      `json:"occurred_at"`
+	LocalDate      string         `json:"local_date"`
+}
+
+type AnalyticsSupplierPriceHistory struct {
+	ID                uuid.UUID      `json:"id"`
+	RestaurantID      uuid.UUID      `json:"restaurant_id"`
+	SupplierID        uuid.UUID      `json:"supplier_id"`
+	SupplierName      string         `json:"supplier_name"`
+	SupplierProductID pgtype.UUID    `json:"supplier_product_id"`
+	IngredientID      uuid.UUID      `json:"ingredient_id"`
+	IngredientName    string         `json:"ingredient_name"`
+	BaseUnit          string         `json:"base_unit"`
+	ObservedAt        time.Time      `json:"observed_at"`
+	LocalDate         string         `json:"local_date"`
+	PriceCents        int64          `json:"price_cents"`
+	Currency          string         `json:"currency"`
+	PackSize          pgtype.Numeric `json:"pack_size"`
+	PackUnit          string         `json:"pack_unit"`
+	BaseQtyPerPack    pgtype.Numeric `json:"base_qty_per_pack"`
+	VatRateBps        int32          `json:"vat_rate_bps"`
+	DiscountBps       int32          `json:"discount_bps"`
+	DeliveryFeeCents  int64          `json:"delivery_fee_cents"`
+	SourceType        string         `json:"source_type"`
+	SourceRef         string         `json:"source_ref"`
+}
+
+type AnalyticsWasteHistory struct {
+	ID             uuid.UUID      `json:"id"`
+	RestaurantID   uuid.UUID      `json:"restaurant_id"`
+	IngredientID   uuid.UUID      `json:"ingredient_id"`
+	IngredientName string         `json:"ingredient_name"`
+	Location       string         `json:"location"`
+	WasteQty       pgtype.Numeric `json:"waste_qty"`
+	Unit           string         `json:"unit"`
+	UnitCostCents  *int64         `json:"unit_cost_cents"`
+	Reason         string         `json:"reason"`
+	OccurredAt     time.Time      `json:"occurred_at"`
+	LocalDate      string         `json:"local_date"`
+}
+
 type Bill struct {
 	ID            uuid.UUID          `json:"id"`
 	RestaurantID  uuid.UUID          `json:"restaurant_id"`
@@ -81,6 +253,22 @@ type CashShift struct {
 	Notes                string             `json:"notes"`
 }
 
+type CatalogProduct struct {
+	ID             uuid.UUID          `json:"id"`
+	OrganizationID uuid.UUID          `json:"organization_id"`
+	Name           string             `json:"name"`
+	Category       string             `json:"category"`
+	Brand          string             `json:"brand"`
+	Barcode        string             `json:"barcode"`
+	Specification  string             `json:"specification"`
+	StorageState   string             `json:"storage_state"`
+	BaseUnit       string             `json:"base_unit"`
+	Notes          string             `json:"notes"`
+	ArchivedAt     pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
+}
+
 type DiningTable struct {
 	ID           uuid.UUID `json:"id"`
 	RestaurantID uuid.UUID `json:"restaurant_id"`
@@ -105,6 +293,33 @@ type DiningZone struct {
 	ArchivedAt   pgtype.Timestamptz `json:"archived_at"`
 	CreatedAt    time.Time          `json:"created_at"`
 	UpdatedAt    time.Time          `json:"updated_at"`
+}
+
+type Ingredient struct {
+	ID                uuid.UUID      `json:"id"`
+	RestaurantID      uuid.UUID      `json:"restaurant_id"`
+	CatalogProductID  pgtype.UUID    `json:"catalog_product_id"`
+	Name              string         `json:"name"`
+	Category          string         `json:"category"`
+	BaseUnit          string         `json:"base_unit"`
+	YieldBps          int32          `json:"yield_bps"`
+	SafetyStockQty    pgtype.Numeric `json:"safety_stock_qty"`
+	ParLevelQty       pgtype.Numeric `json:"par_level_qty"`
+	WasteAllowanceBps int32          `json:"waste_allowance_bps"`
+	StorageState      string         `json:"storage_state"`
+	Specification     string         `json:"specification"`
+	Active            bool           `json:"active"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+}
+
+type InventoryPosition struct {
+	ID           uuid.UUID      `json:"id"`
+	RestaurantID uuid.UUID      `json:"restaurant_id"`
+	IngredientID uuid.UUID      `json:"ingredient_id"`
+	Location     string         `json:"location"`
+	OnHandQty    pgtype.Numeric `json:"on_hand_qty"`
+	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
 type KdsTicket struct {
@@ -360,6 +575,77 @@ type ProductPhoto struct {
 	Height           int32     `json:"height"`
 }
 
+type PurchaseItem struct {
+	ID                uuid.UUID      `json:"id"`
+	PurchaseID        uuid.UUID      `json:"purchase_id"`
+	SupplierProductID pgtype.UUID    `json:"supplier_product_id"`
+	IngredientID      uuid.UUID      `json:"ingredient_id"`
+	Description       string         `json:"description"`
+	PackCount         pgtype.Numeric `json:"pack_count"`
+	PackSize          pgtype.Numeric `json:"pack_size"`
+	PackUnit          string         `json:"pack_unit"`
+	BaseQuantity      pgtype.Numeric `json:"base_quantity"`
+	UnitPriceCents    int64          `json:"unit_price_cents"`
+	DiscountBps       int32          `json:"discount_bps"`
+	VatRateBps        int32          `json:"vat_rate_bps"`
+	VatCents          int64          `json:"vat_cents"`
+	LineTotalCents    int64          `json:"line_total_cents"`
+}
+
+type PurchaseRecord struct {
+	ID                 uuid.UUID          `json:"id"`
+	RestaurantID       uuid.UUID          `json:"restaurant_id"`
+	SupplierID         uuid.UUID          `json:"supplier_id"`
+	Status             string             `json:"status"`
+	InvoiceReference   string             `json:"invoice_reference"`
+	Currency           string             `json:"currency"`
+	OrderedAt          pgtype.Timestamptz `json:"ordered_at"`
+	DeliveredAt        pgtype.Timestamptz `json:"delivered_at"`
+	SubtotalCents      int64              `json:"subtotal_cents"`
+	DiscountCents      int64              `json:"discount_cents"`
+	DeliveryFeeCents   int64              `json:"delivery_fee_cents"`
+	VatCents           int64              `json:"vat_cents"`
+	TotalCents         int64              `json:"total_cents"`
+	SourceDocumentHash string             `json:"source_document_hash"`
+	Notes              string             `json:"notes"`
+	IdempotencyKey     string             `json:"idempotency_key"`
+	CreatedBy          pgtype.UUID        `json:"created_by"`
+	CreatedAt          time.Time          `json:"created_at"`
+	UpdatedAt          time.Time          `json:"updated_at"`
+}
+
+type Recipe struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	ProductID    uuid.UUID `json:"product_id"`
+	Name         string    `json:"name"`
+	Notes        string    `json:"notes"`
+	Active       bool      `json:"active"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type RecipeItem struct {
+	ID              uuid.UUID      `json:"id"`
+	RecipeVersionID uuid.UUID      `json:"recipe_version_id"`
+	IngredientID    uuid.UUID      `json:"ingredient_id"`
+	Quantity        pgtype.Numeric `json:"quantity"`
+	Unit            string         `json:"unit"`
+	PrepLossBps     int32          `json:"prep_loss_bps"`
+}
+
+type RecipeVersion struct {
+	ID            uuid.UUID          `json:"id"`
+	RecipeID      uuid.UUID          `json:"recipe_id"`
+	VersionNumber int32              `json:"version_number"`
+	YieldPortions pgtype.Numeric     `json:"yield_portions"`
+	EffectiveFrom time.Time          `json:"effective_from"`
+	EffectiveTo   pgtype.Timestamptz `json:"effective_to"`
+	Notes         string             `json:"notes"`
+	CreatedBy     pgtype.UUID        `json:"created_by"`
+	CreatedAt     time.Time          `json:"created_at"`
+}
+
 type Refund struct {
 	ID             uuid.UUID   `json:"id"`
 	PaymentID      uuid.UUID   `json:"payment_id"`
@@ -550,6 +836,106 @@ type StationSetting struct {
 	AutoAccept        bool      `json:"auto_accept"`
 }
 
+type StockMovement struct {
+	ID             uuid.UUID      `json:"id"`
+	RestaurantID   uuid.UUID      `json:"restaurant_id"`
+	IngredientID   uuid.UUID      `json:"ingredient_id"`
+	Location       string         `json:"location"`
+	MovementType   string         `json:"movement_type"`
+	QuantityDelta  pgtype.Numeric `json:"quantity_delta"`
+	Unit           string         `json:"unit"`
+	UnitCostCents  *int64         `json:"unit_cost_cents"`
+	Reason         string         `json:"reason"`
+	SourceType     string         `json:"source_type"`
+	SourceRef      string         `json:"source_ref"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	OccurredAt     time.Time      `json:"occurred_at"`
+	CreatedBy      pgtype.UUID    `json:"created_by"`
+	CreatedAt      time.Time      `json:"created_at"`
+}
+
+type Stocktake struct {
+	ID           uuid.UUID          `json:"id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	Location     string             `json:"location"`
+	Status       string             `json:"status"`
+	CountedAt    time.Time          `json:"counted_at"`
+	Notes        string             `json:"notes"`
+	CreatedBy    pgtype.UUID        `json:"created_by"`
+	AppliedBy    pgtype.UUID        `json:"applied_by"`
+	AppliedAt    pgtype.Timestamptz `json:"applied_at"`
+	CreatedAt    time.Time          `json:"created_at"`
+}
+
+type StocktakeItem struct {
+	ID             uuid.UUID      `json:"id"`
+	StocktakeID    uuid.UUID      `json:"stocktake_id"`
+	IngredientID   uuid.UUID      `json:"ingredient_id"`
+	ExpectedQty    pgtype.Numeric `json:"expected_qty"`
+	CountedQty     pgtype.Numeric `json:"counted_qty"`
+	DiscrepancyQty pgtype.Numeric `json:"discrepancy_qty"`
+}
+
+type Supplier struct {
+	ID                         uuid.UUID `json:"id"`
+	RestaurantID               uuid.UUID `json:"restaurant_id"`
+	Name                       string    `json:"name"`
+	TaxID                      string    `json:"tax_id"`
+	Email                      string    `json:"email"`
+	Phone                      string    `json:"phone"`
+	LeadTimeDays               int32     `json:"lead_time_days"`
+	MinOrderCents              int64     `json:"min_order_cents"`
+	DeliveryFeeCents           int64     `json:"delivery_fee_cents"`
+	FreeDeliveryThresholdCents *int64    `json:"free_delivery_threshold_cents"`
+	DeliveryDays               []int16   `json:"delivery_days"`
+	PaymentTerms               string    `json:"payment_terms"`
+	Active                     bool      `json:"active"`
+	CreatedAt                  time.Time `json:"created_at"`
+	UpdatedAt                  time.Time `json:"updated_at"`
+}
+
+type SupplierPriceHistory struct {
+	ID                uuid.UUID      `json:"id"`
+	RestaurantID      uuid.UUID      `json:"restaurant_id"`
+	SupplierID        uuid.UUID      `json:"supplier_id"`
+	SupplierProductID pgtype.UUID    `json:"supplier_product_id"`
+	IngredientID      uuid.UUID      `json:"ingredient_id"`
+	ObservedAt        time.Time      `json:"observed_at"`
+	PriceCents        int64          `json:"price_cents"`
+	Currency          string         `json:"currency"`
+	PackSize          pgtype.Numeric `json:"pack_size"`
+	PackUnit          string         `json:"pack_unit"`
+	BaseQtyPerPack    pgtype.Numeric `json:"base_qty_per_pack"`
+	VatRateBps        int32          `json:"vat_rate_bps"`
+	DiscountBps       int32          `json:"discount_bps"`
+	DeliveryFeeCents  int64          `json:"delivery_fee_cents"`
+	SourceType        string         `json:"source_type"`
+	SourceRef         string         `json:"source_ref"`
+	IdempotencyKey    string         `json:"idempotency_key"`
+	CreatedAt         time.Time      `json:"created_at"`
+}
+
+type SupplierProduct struct {
+	ID               uuid.UUID      `json:"id"`
+	RestaurantID     uuid.UUID      `json:"restaurant_id"`
+	SupplierID       uuid.UUID      `json:"supplier_id"`
+	IngredientID     pgtype.UUID    `json:"ingredient_id"`
+	CatalogProductID pgtype.UUID    `json:"catalog_product_id"`
+	SupplierSku      string         `json:"supplier_sku"`
+	Description      string         `json:"description"`
+	PackSize         pgtype.Numeric `json:"pack_size"`
+	PackUnit         string         `json:"pack_unit"`
+	BaseQtyPerPack   pgtype.Numeric `json:"base_qty_per_pack"`
+	VatRateBps       int32          `json:"vat_rate_bps"`
+	DiscountBps      int32          `json:"discount_bps"`
+	YieldBpsOverride *int32         `json:"yield_bps_override"`
+	StorageState     string         `json:"storage_state"`
+	SpecGrade        string         `json:"spec_grade"`
+	Active           bool           `json:"active"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+}
+
 type TableSession struct {
 	ID                  uuid.UUID          `json:"id"`
 	RestaurantID        uuid.UUID          `json:"restaurant_id"`
@@ -561,6 +947,16 @@ type TableSession struct {
 	ClosedAt            pgtype.Timestamptz `json:"closed_at"`
 	MergedIntoSessionID pgtype.UUID        `json:"merged_into_session_id"`
 	UpdatedAt           time.Time          `json:"updated_at"`
+}
+
+type UnitConversion struct {
+	ID           uuid.UUID      `json:"id"`
+	RestaurantID uuid.UUID      `json:"restaurant_id"`
+	IngredientID pgtype.UUID    `json:"ingredient_id"`
+	FromUnit     string         `json:"from_unit"`
+	ToUnit       string         `json:"to_unit"`
+	Factor       pgtype.Numeric `json:"factor"`
+	CreatedAt    time.Time      `json:"created_at"`
 }
 
 type User struct {

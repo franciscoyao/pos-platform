@@ -8,12 +8,14 @@ enum AdminSection {
   bar(label: 'Bar', icon: Icons.local_bar_outlined, selectedIcon: Icons.local_bar_rounded),
   restaurants(label: 'Restaurantes', icon: Icons.storefront_outlined, selectedIcon: Icons.storefront_rounded),
   menus(label: 'Menus', icon: Icons.restaurant_menu_outlined, selectedIcon: Icons.restaurant_menu_rounded),
+  inventory(label: 'Inventário', icon: Icons.inventory_2_outlined, selectedIcon: Icons.inventory_2_rounded),
   tables(label: 'Mesas e QR', icon: Icons.table_restaurant_outlined, selectedIcon: Icons.table_restaurant_rounded),
   reservations(label: 'Reservas', icon: Icons.event_seat_outlined, selectedIcon: Icons.event_seat_rounded),
   staff(label: 'Equipa', icon: Icons.badge_outlined, selectedIcon: Icons.badge_rounded),
   printers(label: 'Impressoras', icon: Icons.print_outlined, selectedIcon: Icons.print_rounded),
   shifts(label: 'Turnos', icon: Icons.payments_outlined, selectedIcon: Icons.payments_rounded),
   reports(label: 'Relatórios', icon: Icons.insights_outlined, selectedIcon: Icons.insights_rounded),
+  aiIntelligence(label: 'IA & Dados', icon: Icons.psychology_outlined, selectedIcon: Icons.psychology_rounded),
   settings(label: 'Definições', icon: Icons.settings_outlined, selectedIcon: Icons.settings_rounded);
 
   const AdminSection({

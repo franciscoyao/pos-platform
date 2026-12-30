@@ -1,0 +1,36 @@
+Metadata-Version: 2.4
+Name: ai-local
+Version: 0.1.0
+Summary: Local AI, Python analytics, formula engineering, forecasting and automation engine for POS Platform Admin workstation.
+Requires-Python: >=3.11
+Requires-Dist: fastapi>=0.115
+Requires-Dist: uvicorn>=0.30
+Requires-Dist: pydantic>=2.9
+Requires-Dist: httpx>=0.27
+Requires-Dist: duckdb>=1.1
+Requires-Dist: polars>=1.10
+Requires-Dist: pyarrow>=18.0
+Requires-Dist: openpyxl>=3.1
+Requires-Dist: xlsxwriter>=3.2
+Requires-Dist: apscheduler<4,>=3.10
+Requires-Dist: keyring>=25.0
+Requires-Dist: scipy>=1.14
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.24; extra == "dev"
+Provides-Extra: ml
+Requires-Dist: lightgbm>=4.5; extra == "ml"
+Requires-Dist: catboost>=1.2; extra == "ml"
+Requires-Dist: statsmodels>=0.14; extra == "ml"
+Requires-Dist: scikit-learn>=1.5; extra == "ml"
+Requires-Dist: mlflow>=2.17; extra == "ml"
+Provides-Extra: opt
+Requires-Dist: ortools>=9.11; extra == "opt"
+Provides-Extra: ocr
+Requires-Dist: paddleocr>=2.8; extra == "ocr"
+Provides-Extra: ai
+Requires-Dist: pydantic-ai>=0.0.14; extra == "ai"
+Provides-Extra: excel-desktop
+Requires-Dist: xlwings>=0.33; extra == "excel-desktop"
+Provides-Extra: browser
+Requires-Dist: playwright>=1.48; extra == "browser"

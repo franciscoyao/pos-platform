@@ -187,6 +187,14 @@ class ApiClient {
           return AddBillDiscountRequest.fromJson(value);
         case 'AdminPinResult':
           return AdminPinResult.fromJson(value);
+        case 'AiSyncCursorDTO':
+          return AiSyncCursorDTO.fromJson(value);
+        case 'AiSyncOperationDTO':
+          return AiSyncOperationDTO.fromJson(value);
+        case 'AiSyncSnapshotDTO':
+          return AiSyncSnapshotDTO.fromJson(value);
+        case 'AiSyncStatusDTO':
+          return AiSyncStatusDTO.fromJson(value);
         case 'AnalyticsChannelDTO':
           return AnalyticsChannelDTO.fromJson(value);
         case 'AnalyticsDTO':
@@ -195,6 +203,10 @@ class ApiClient {
           return AnalyticsHourDTO.fromJson(value);
         case 'AnalyticsProductDTO':
           return AnalyticsProductDTO.fromJson(value);
+        case 'AnalyticsViewQueryResponse':
+          return AnalyticsViewQueryResponse.fromJson(value);
+        case 'AnalyticsViewSpec':
+          return AnalyticsViewSpec.fromJson(value);
         case 'AnalyticsWeekdayDTO':
           return AnalyticsWeekdayDTO.fromJson(value);
         case 'BillDetailDTO':
@@ -211,6 +223,8 @@ class ApiClient {
           return CancelOrderItemRequest.fromJson(value);
         case 'CashMovementDTO':
           return CashMovementDTO.fromJson(value);
+        case 'CatalogProductDTO':
+          return CatalogProductDTO.fromJson(value);
         case 'CategoryDTO':
           return CategoryDTO.fromJson(value);
         case 'ClaimPrintJobRequest':
@@ -229,18 +243,30 @@ class ApiClient {
           return CompletePrintJobRequest.fromJson(value);
         case 'CreateCashMovementRequest':
           return CreateCashMovementRequest.fromJson(value);
+        case 'CreateCatalogProductRequest':
+          return CreateCatalogProductRequest.fromJson(value);
         case 'CreateCategoryRequest':
           return CreateCategoryRequest.fromJson(value);
         case 'CreateMenuRequest':
           return CreateMenuRequest.fromJson(value);
         case 'CreatePrinterRequest':
           return CreatePrinterRequest.fromJson(value);
+        case 'CreateRecipeRequest':
+          return CreateRecipeRequest.fromJson(value);
+        case 'CreateRecipeVersionRequest':
+          return CreateRecipeVersionRequest.fromJson(value);
         case 'CreateReservationBlockRequest':
           return CreateReservationBlockRequest.fromJson(value);
         case 'CreateServicePauseRequest':
           return CreateServicePauseRequest.fromJson(value);
+        case 'CreateStocktakeRequest':
+          return CreateStocktakeRequest.fromJson(value);
+        case 'CreateSupplierProductRequest':
+          return CreateSupplierProductRequest.fromJson(value);
         case 'CreateTableRequest':
           return CreateTableRequest.fromJson(value);
+        case 'CreateUnitConversionRequest':
+          return CreateUnitConversionRequest.fromJson(value);
         case 'CreateZoneRequest':
           return CreateZoneRequest.fromJson(value);
         case 'CustomerOrderActionBody':
@@ -271,6 +297,12 @@ class ApiClient {
           return GetReceiptPayloadRequest.fromJson(value);
         case 'HealthBody':
           return HealthBody.fromJson(value);
+        case 'IngredientDTO':
+          return IngredientDTO.fromJson(value);
+        case 'IngredientInputBody':
+          return IngredientInputBody.fromJson(value);
+        case 'InventoryPositionDTO':
+          return InventoryPositionDTO.fromJson(value);
         case 'Item':
           return Item.fromJson(value);
         case 'Item1':
@@ -279,6 +311,8 @@ class ApiClient {
           return Item2.fromJson(value);
         case 'Item3':
           return Item3.fromJson(value);
+        case 'Item4':
+          return Item4.fromJson(value);
         case 'KdsSnapshotDTO':
           return KdsSnapshotDTO.fromJson(value);
         case 'KdsTicketDTO':
@@ -335,6 +369,10 @@ class ApiClient {
           return PickupSlotDTO.fromJson(value);
         case 'PickupSlotsDTO':
           return PickupSlotsDTO.fromJson(value);
+        case 'PriceHistoryDTO':
+          return PriceHistoryDTO.fromJson(value);
+        case 'PriceObservationInput':
+          return PriceObservationInput.fromJson(value);
         case 'PrintJobDTO':
           return PrintJobDTO.fromJson(value);
         case 'PrintReceiptRequest':
@@ -379,12 +417,30 @@ class ApiClient {
           return PublicRestaurantDTO.fromJson(value);
         case 'PublicTakeawayBody':
           return PublicTakeawayBody.fromJson(value);
+        case 'PurchaseCreateInput':
+          return PurchaseCreateInput.fromJson(value);
+        case 'PurchaseItemDTO':
+          return PurchaseItemDTO.fromJson(value);
+        case 'PurchaseItemInput':
+          return PurchaseItemInput.fromJson(value);
+        case 'PurchaseRecordDTO':
+          return PurchaseRecordDTO.fromJson(value);
         case 'ReceiptDTO':
           return ReceiptDTO.fromJson(value);
         case 'ReceiptItemDTO':
           return ReceiptItemDTO.fromJson(value);
         case 'ReceiptPayloadDTO':
           return ReceiptPayloadDTO.fromJson(value);
+        case 'RecipeConsumptionDTO':
+          return RecipeConsumptionDTO.fromJson(value);
+        case 'RecipeDTO':
+          return RecipeDTO.fromJson(value);
+        case 'RecipeItemDTO':
+          return RecipeItemDTO.fromJson(value);
+        case 'RecipeItemInput':
+          return RecipeItemInput.fromJson(value);
+        case 'RecipeVersionDTO':
+          return RecipeVersionDTO.fromJson(value);
         case 'RefundDTO':
           return RefundDTO.fromJson(value);
         case 'RefundInput':
@@ -489,12 +545,30 @@ class ApiClient {
           return StaffReservationBody.fromJson(value);
         case 'StationSettingDTO':
           return StationSettingDTO.fromJson(value);
+        case 'StockMovementDTO':
+          return StockMovementDTO.fromJson(value);
+        case 'StockMovementInput':
+          return StockMovementInput.fromJson(value);
+        case 'StocktakeDTO':
+          return StocktakeDTO.fromJson(value);
+        case 'StocktakeItemDTO':
+          return StocktakeItemDTO.fromJson(value);
+        case 'SubmitAISyncOperationRequest':
+          return SubmitAISyncOperationRequest.fromJson(value);
+        case 'SupplierDTO':
+          return SupplierDTO.fromJson(value);
+        case 'SupplierInputBody':
+          return SupplierInputBody.fromJson(value);
+        case 'SupplierProductDTO':
+          return SupplierProductDTO.fromJson(value);
         case 'TableDTO':
           return TableDTO.fromJson(value);
         case 'TimePeriodInput':
           return TimePeriodInput.fromJson(value);
         case 'TransferSessionRequest':
           return TransferSessionRequest.fromJson(value);
+        case 'UnitConversionDTO':
+          return UnitConversionDTO.fromJson(value);
         case 'UpdateCategoryRequest':
           return UpdateCategoryRequest.fromJson(value);
         case 'UpdatePrinterRequest':

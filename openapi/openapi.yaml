@@ -20,6 +20,155 @@ components:
       required:
         - valid
       type: object
+    AiSyncCursorDTO:
+      additionalProperties: false
+      properties:
+        cursor_value:
+          type: string
+        last_synced_at:
+          format: date-time
+          type: string
+        restaurant_id:
+          type: string
+        stream_name:
+          type: string
+      required:
+        - restaurant_id
+        - stream_name
+        - cursor_value
+        - last_synced_at
+      type: object
+    AiSyncOperationDTO:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        error_detail:
+          type: string
+        id:
+          type: string
+        idempotency_key:
+          type: string
+        operation_type:
+          type: string
+        restaurant_id:
+          type: string
+        result_ref:
+          type: string
+        status:
+          type: string
+      required:
+        - id
+        - restaurant_id
+        - idempotency_key
+        - operation_type
+        - status
+        - result_ref
+        - error_detail
+        - created_at
+      type: object
+    AiSyncSnapshotDTO:
+      additionalProperties: false
+      properties:
+        currency:
+          type: string
+        cursor:
+          type: string
+        generated_at:
+          format: date-time
+          type: string
+        ingredients:
+          items:
+            $ref: "#/components/schemas/IngredientDTO"
+          type:
+            - array
+            - "null"
+        inventory_positions:
+          items:
+            $ref: "#/components/schemas/InventoryPositionDTO"
+          type:
+            - array
+            - "null"
+        price_history:
+          items:
+            $ref: "#/components/schemas/PriceHistoryDTO"
+          type:
+            - array
+            - "null"
+        recent_purchases:
+          items:
+            $ref: "#/components/schemas/PurchaseRecordDTO"
+          type:
+            - array
+            - "null"
+        recipes:
+          items:
+            $ref: "#/components/schemas/RecipeDTO"
+          type:
+            - array
+            - "null"
+        restaurant_id:
+          type: string
+        restaurant_name:
+          type: string
+        sales_daily:
+          items: {}
+          type:
+            - array
+            - "null"
+        supplier_products:
+          items:
+            $ref: "#/components/schemas/SupplierProductDTO"
+          type:
+            - array
+            - "null"
+        suppliers:
+          items:
+            $ref: "#/components/schemas/SupplierDTO"
+          type:
+            - array
+            - "null"
+        timezone:
+          type: string
+      required:
+        - restaurant_id
+        - restaurant_name
+        - currency
+        - timezone
+        - cursor
+        - generated_at
+        - ingredients
+        - inventory_positions
+        - recipes
+        - suppliers
+        - supplier_products
+        - price_history
+        - recent_purchases
+        - sales_daily
+      type: object
+    AiSyncStatusDTO:
+      additionalProperties: false
+      properties:
+        cursors:
+          items:
+            $ref: "#/components/schemas/AiSyncCursorDTO"
+          type:
+            - array
+            - "null"
+        operations:
+          items:
+            $ref: "#/components/schemas/AiSyncOperationDTO"
+          type:
+            - array
+            - "null"
+        restaurant_id:
+          type: string
+      required:
+        - restaurant_id
+        - cursors
+        - operations
+      type: object
     AnalyticsChannelDTO:
       additionalProperties: false
       properties:
@@ -133,6 +282,63 @@ components:
         - name_en
         - quantity
         - net_cents
+      type: object
+    AnalyticsViewQueryResponse:
+      additionalProperties: false
+      properties:
+        executed_at:
+          format: date-time
+          type: string
+        from:
+          type:
+            - string
+            - "null"
+        limit:
+          format: int64
+          type: integer
+        restaurant_ids:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        row_count:
+          format: int64
+          type: integer
+        rows:
+          items: {}
+          type:
+            - array
+            - "null"
+        to:
+          type:
+            - string
+            - "null"
+        view:
+          type: string
+      required:
+        - view
+        - restaurant_ids
+        - from
+        - to
+        - limit
+        - row_count
+        - executed_at
+        - rows
+      type: object
+    AnalyticsViewSpec:
+      additionalProperties: false
+      properties:
+        date_column:
+          type: string
+        description:
+          type: string
+        name:
+          type: string
+      required:
+        - name
+        - description
+        - date_column
       type: object
     AnalyticsWeekdayDTO:
       additionalProperties: false
@@ -480,6 +686,45 @@ components:
         - created_by
         - created_at
       type: object
+    CatalogProductDTO:
+      additionalProperties: false
+      properties:
+        barcode:
+          type: string
+        base_unit:
+          type: string
+        brand:
+          type: string
+        category:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        notes:
+          type: string
+        organization_id:
+          type: string
+        specification:
+          type: string
+        storage_state:
+          type: string
+      required:
+        - id
+        - organization_id
+        - name
+        - category
+        - brand
+        - barcode
+        - specification
+        - storage_state
+        - base_unit
+        - notes
+        - created_at
+      type: object
     CategoryDTO:
       additionalProperties: false
       properties:
@@ -625,6 +870,29 @@ components:
         - amount_cents
         - reason
       type: object
+    CreateCatalogProductRequest:
+      additionalProperties: false
+      properties:
+        barcode:
+          type: string
+        base_unit:
+          type: string
+        brand:
+          type: string
+        category:
+          type: string
+        name:
+          type: string
+        notes:
+          type: string
+        specification:
+          type: string
+        storage_state:
+          type: string
+      required:
+        - name
+        - base_unit
+      type: object
     CreateCategoryRequest:
       additionalProperties: false
       properties:
@@ -685,6 +953,49 @@ components:
         - paper_width_mm
         - enabled
       type: object
+    CreateRecipeRequest:
+      additionalProperties: false
+      properties:
+        effective_from:
+          format: date-time
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/RecipeItemInput"
+          type:
+            - array
+            - "null"
+        name:
+          type: string
+        notes:
+          type: string
+        product_id:
+          type: string
+        yield_portions:
+          type: string
+      required:
+        - product_id
+        - items
+      type: object
+    CreateRecipeVersionRequest:
+      additionalProperties: false
+      properties:
+        effective_from:
+          format: date-time
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/RecipeItemInput"
+          type:
+            - array
+            - "null"
+        notes:
+          type: string
+        yield_portions:
+          type: string
+      required:
+        - items
+      type: object
     CreateReservationBlockRequest:
       additionalProperties: false
       properties:
@@ -717,6 +1028,67 @@ components:
         - service
         - ends_at
       type: object
+    CreateStocktakeRequest:
+      additionalProperties: false
+      properties:
+        counted_at:
+          format: date-time
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/Item4"
+          type:
+            - array
+            - "null"
+        location:
+          type: string
+        notes:
+          type: string
+      required:
+        - items
+      type: object
+    CreateSupplierProductRequest:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        base_qty_per_pack:
+          type: string
+        catalog_product_id:
+          type: string
+        description:
+          type: string
+        discount_bps:
+          format: int32
+          type: integer
+        ingredient_id:
+          type: string
+        pack_size:
+          type: string
+        pack_unit:
+          type: string
+        spec_grade:
+          type: string
+        storage_state:
+          type: string
+        supplier_id:
+          type: string
+        supplier_sku:
+          type: string
+        vat_rate_bps:
+          format: int32
+          type: integer
+        yield_bps_override:
+          format: int32
+          type: integer
+      required:
+        - supplier_id
+        - description
+        - pack_size
+        - pack_unit
+        - base_qty_per_pack
+        - vat_rate_bps
+      type: object
     CreateTableRequest:
       additionalProperties: false
       properties:
@@ -744,6 +1116,22 @@ components:
         - position_y
         - width
         - height
+      type: object
+    CreateUnitConversionRequest:
+      additionalProperties: false
+      properties:
+        factor:
+          type: string
+        from_unit:
+          type: string
+        ingredient_id:
+          type: string
+        to_unit:
+          type: string
+      required:
+        - from_unit
+        - to_unit
+        - factor
       type: object
     CreateZoneRequest:
       additionalProperties: false
@@ -1216,6 +1604,149 @@ components:
         - version
         - time
       type: object
+    IngredientDTO:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        base_unit:
+          type: string
+        catalog_product_id:
+          type:
+            - string
+            - "null"
+        category:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        par_level_qty:
+          type: string
+        restaurant_id:
+          type: string
+        safety_stock_qty:
+          type: string
+        specification:
+          type: string
+        storage_state:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        waste_allowance_bps:
+          format: int32
+          type: integer
+        yield_bps:
+          format: int32
+          type: integer
+      required:
+        - id
+        - restaurant_id
+        - catalog_product_id
+        - name
+        - category
+        - base_unit
+        - yield_bps
+        - safety_stock_qty
+        - par_level_qty
+        - waste_allowance_bps
+        - storage_state
+        - specification
+        - active
+        - created_at
+        - updated_at
+      type: object
+    IngredientInputBody:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        base_unit:
+          type: string
+        catalog_product_id:
+          type: string
+        category:
+          type: string
+        name:
+          type: string
+        par_level_qty:
+          type: string
+        safety_stock_qty:
+          type: string
+        specification:
+          type: string
+        storage_state:
+          type: string
+        waste_allowance_bps:
+          format: int32
+          type: integer
+        yield_bps:
+          format: int32
+          type: integer
+      required:
+        - name
+        - base_unit
+      type: object
+    InventoryPositionDTO:
+      additionalProperties: false
+      properties:
+        base_unit:
+          type: string
+        below_safety_stock:
+          type: boolean
+        category:
+          type: string
+        id:
+          type: string
+        ingredient_id:
+          type: string
+        ingredient_name:
+          type: string
+        location:
+          type: string
+        on_hand_qty:
+          type: string
+        par_level_qty:
+          type: string
+        restaurant_id:
+          type: string
+        safety_stock_qty:
+          type: string
+        storage_state:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        usable_qty:
+          type: string
+        waste_allowance_bps:
+          format: int32
+          type: integer
+        yield_bps:
+          format: int32
+          type: integer
+      required:
+        - id
+        - restaurant_id
+        - ingredient_id
+        - ingredient_name
+        - category
+        - base_unit
+        - yield_bps
+        - safety_stock_qty
+        - par_level_qty
+        - waste_allowance_bps
+        - storage_state
+        - location
+        - on_hand_qty
+        - usable_qty
+        - below_safety_stock
+        - updated_at
+      type: object
     Item:
       additionalProperties: false
       properties:
@@ -1270,6 +1801,17 @@ components:
       required:
         - bill_item_id
         - amount_cents
+      type: object
+    Item4:
+      additionalProperties: false
+      properties:
+        counted_qty:
+          type: string
+        ingredient_id:
+          type: string
+      required:
+        - ingredient_id
+        - counted_qty
       type: object
     KdsSnapshotDTO:
       additionalProperties: false
@@ -2160,6 +2702,123 @@ components:
         - date
         - timezone
         - slots
+      type: object
+    PriceHistoryDTO:
+      additionalProperties: false
+      properties:
+        base_qty_per_pack:
+          type: string
+        base_unit:
+          type: string
+        currency:
+          type: string
+        delivery_fee_cents:
+          format: int64
+          type: integer
+        discount_bps:
+          format: int32
+          type: integer
+        id:
+          type: string
+        idempotency_key:
+          type: string
+        ingredient_id:
+          type: string
+        ingredient_name:
+          type: string
+        observed_at:
+          format: date-time
+          type: string
+        pack_size:
+          type: string
+        pack_unit:
+          type: string
+        price_cents:
+          format: int64
+          type: integer
+        restaurant_id:
+          type: string
+        source_ref:
+          type: string
+        source_type:
+          type: string
+        supplier_id:
+          type: string
+        supplier_name:
+          type: string
+        supplier_product_id:
+          type:
+            - string
+            - "null"
+        vat_rate_bps:
+          format: int32
+          type: integer
+      required:
+        - id
+        - restaurant_id
+        - supplier_id
+        - supplier_product_id
+        - ingredient_id
+        - observed_at
+        - price_cents
+        - currency
+        - pack_size
+        - pack_unit
+        - base_qty_per_pack
+        - vat_rate_bps
+        - discount_bps
+        - delivery_fee_cents
+        - source_type
+        - source_ref
+        - idempotency_key
+      type: object
+    PriceObservationInput:
+      additionalProperties: false
+      properties:
+        base_qty_per_pack:
+          type: string
+        currency:
+          type: string
+        delivery_fee_cents:
+          format: int64
+          type: integer
+        discount_bps:
+          format: int32
+          type: integer
+        idempotency_key:
+          type: string
+        ingredient_id:
+          type: string
+        observed_at:
+          format: date-time
+          type: string
+        pack_size:
+          type: string
+        pack_unit:
+          type: string
+        price_cents:
+          format: int64
+          type: integer
+        source_ref:
+          type: string
+        source_type:
+          type: string
+        supplier_id:
+          type: string
+        supplier_product_id:
+          type: string
+        vat_rate_bps:
+          format: int32
+          type: integer
+      required:
+        - supplier_id
+        - ingredient_id
+        - price_cents
+        - pack_size
+        - pack_unit
+        - base_qty_per_pack
+        - vat_rate_bps
+        - idempotency_key
       type: object
     PrintJobDTO:
       additionalProperties: false
@@ -3298,6 +3957,210 @@ components:
         - notes
         - items
       type: object
+    PurchaseCreateInput:
+      additionalProperties: false
+      properties:
+        currency:
+          type: string
+        delivered_at:
+          format: date-time
+          type: string
+        delivery_fee_cents:
+          format: int64
+          type: integer
+        idempotency_key:
+          type: string
+        invoice_reference:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/PurchaseItemInput"
+          type:
+            - array
+            - "null"
+        notes:
+          type: string
+        ordered_at:
+          format: date-time
+          type: string
+        source_document_hash:
+          type: string
+        status:
+          type: string
+        supplier_id:
+          type: string
+      required:
+        - supplier_id
+        - idempotency_key
+        - items
+      type: object
+    PurchaseItemDTO:
+      additionalProperties: false
+      properties:
+        base_quantity:
+          type: string
+        description:
+          type: string
+        discount_bps:
+          format: int32
+          type: integer
+        id:
+          type: string
+        ingredient_id:
+          type: string
+        ingredient_name:
+          type: string
+        line_total_cents:
+          format: int64
+          type: integer
+        pack_count:
+          type: string
+        pack_size:
+          type: string
+        pack_unit:
+          type: string
+        supplier_product_id:
+          type:
+            - string
+            - "null"
+        unit_price_cents:
+          format: int64
+          type: integer
+        vat_cents:
+          format: int64
+          type: integer
+        vat_rate_bps:
+          format: int32
+          type: integer
+      required:
+        - id
+        - supplier_product_id
+        - ingredient_id
+        - ingredient_name
+        - description
+        - pack_count
+        - pack_size
+        - pack_unit
+        - base_quantity
+        - unit_price_cents
+        - discount_bps
+        - vat_rate_bps
+        - vat_cents
+        - line_total_cents
+      type: object
+    PurchaseItemInput:
+      additionalProperties: false
+      properties:
+        base_quantity:
+          type: string
+        description:
+          type: string
+        discount_bps:
+          format: int32
+          type: integer
+        ingredient_id:
+          type: string
+        pack_count:
+          type: string
+        pack_size:
+          type: string
+        pack_unit:
+          type: string
+        supplier_product_id:
+          type: string
+        unit_price_cents:
+          format: int64
+          type: integer
+        vat_rate_bps:
+          format: int32
+          type: integer
+      required:
+        - ingredient_id
+        - pack_count
+        - pack_size
+        - pack_unit
+        - base_quantity
+        - unit_price_cents
+        - vat_rate_bps
+      type: object
+    PurchaseRecordDTO:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        currency:
+          type: string
+        delivered_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        delivery_fee_cents:
+          format: int64
+          type: integer
+        discount_cents:
+          format: int64
+          type: integer
+        id:
+          type: string
+        idempotency_key:
+          type: string
+        invoice_reference:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/PurchaseItemDTO"
+          type:
+            - array
+            - "null"
+        notes:
+          type: string
+        ordered_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        restaurant_id:
+          type: string
+        source_document_hash:
+          type: string
+        status:
+          type: string
+        subtotal_cents:
+          format: int64
+          type: integer
+        supplier_id:
+          type: string
+        supplier_name:
+          type: string
+        total_cents:
+          format: int64
+          type: integer
+        vat_cents:
+          format: int64
+          type: integer
+      required:
+        - id
+        - restaurant_id
+        - supplier_id
+        - supplier_name
+        - status
+        - invoice_reference
+        - currency
+        - ordered_at
+        - delivered_at
+        - subtotal_cents
+        - discount_cents
+        - delivery_fee_cents
+        - vat_cents
+        - total_cents
+        - source_document_hash
+        - notes
+        - idempotency_key
+        - created_at
+        - items
+      type: object
     ReceiptDTO:
       additionalProperties: false
       properties:
@@ -3422,6 +4285,170 @@ components:
       required:
         - payload_base64
         - paper_width_mm
+      type: object
+    RecipeConsumptionDTO:
+      additionalProperties: false
+      properties:
+        base_unit:
+          type: string
+        ingredient_id:
+          type: string
+        ingredient_name:
+          type: string
+        local_date:
+          type: string
+        product_id:
+          type:
+            - string
+            - "null"
+        recipe_id:
+          type: string
+        recipe_version_id:
+          type: string
+        theoretical_qty:
+          type: string
+        version_number:
+          format: int32
+          type: integer
+      required:
+        - local_date
+        - product_id
+        - recipe_id
+        - recipe_version_id
+        - version_number
+        - ingredient_id
+        - ingredient_name
+        - base_unit
+        - theoretical_qty
+      type: object
+    RecipeDTO:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        notes:
+          type: string
+        product_id:
+          type: string
+        product_name_en:
+          type: string
+        product_name_pt:
+          type: string
+        restaurant_id:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        versions:
+          items:
+            $ref: "#/components/schemas/RecipeVersionDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - id
+        - restaurant_id
+        - product_id
+        - product_name_pt
+        - product_name_en
+        - name
+        - notes
+        - active
+        - created_at
+        - updated_at
+        - versions
+      type: object
+    RecipeItemDTO:
+      additionalProperties: false
+      properties:
+        base_unit:
+          type: string
+        id:
+          type: string
+        ingredient_id:
+          type: string
+        ingredient_name:
+          type: string
+        prep_loss_bps:
+          format: int32
+          type: integer
+        quantity:
+          type: string
+        unit:
+          type: string
+      required:
+        - id
+        - ingredient_id
+        - ingredient_name
+        - base_unit
+        - quantity
+        - unit
+        - prep_loss_bps
+      type: object
+    RecipeItemInput:
+      additionalProperties: false
+      properties:
+        ingredient_id:
+          type: string
+        prep_loss_bps:
+          format: int32
+          type: integer
+        quantity:
+          type: string
+        unit:
+          type: string
+      required:
+        - ingredient_id
+        - quantity
+      type: object
+    RecipeVersionDTO:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        effective_from:
+          format: date-time
+          type: string
+        effective_to:
+          format: date-time
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/RecipeItemDTO"
+          type:
+            - array
+            - "null"
+        notes:
+          type: string
+        recipe_id:
+          type: string
+        version_number:
+          format: int32
+          type: integer
+        yield_portions:
+          type: string
+      required:
+        - id
+        - recipe_id
+        - version_number
+        - yield_portions
+        - effective_from
+        - effective_to
+        - notes
+        - created_at
+        - items
       type: object
     RefundDTO:
       additionalProperties: false
@@ -5006,6 +6033,360 @@ components:
         - critical_minutes
         - updated_at
       type: object
+    StockMovementDTO:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        idempotency_key:
+          type: string
+        ingredient_id:
+          type: string
+        ingredient_name:
+          type: string
+        location:
+          type: string
+        movement_type:
+          type: string
+        occurred_at:
+          format: date-time
+          type: string
+        quantity_delta:
+          type: string
+        reason:
+          type: string
+        restaurant_id:
+          type: string
+        source_ref:
+          type: string
+        source_type:
+          type: string
+        unit:
+          type: string
+        unit_cost_cents:
+          format: int64
+          type:
+            - integer
+            - "null"
+      required:
+        - id
+        - restaurant_id
+        - ingredient_id
+        - ingredient_name
+        - location
+        - movement_type
+        - quantity_delta
+        - unit
+        - unit_cost_cents
+        - reason
+        - source_type
+        - source_ref
+        - idempotency_key
+        - occurred_at
+        - created_by
+        - created_at
+      type: object
+    StockMovementInput:
+      additionalProperties: false
+      properties:
+        idempotency_key:
+          type: string
+        ingredient_id:
+          type: string
+        location:
+          type: string
+        movement_type:
+          type: string
+        occurred_at:
+          format: date-time
+          type: string
+        quantity_delta:
+          type: string
+        reason:
+          type: string
+        source_ref:
+          type: string
+        source_type:
+          type: string
+        unit:
+          type: string
+        unit_cost_cents:
+          format: int64
+          type: integer
+      required:
+        - ingredient_id
+        - movement_type
+        - quantity_delta
+        - idempotency_key
+      type: object
+    StocktakeDTO:
+      additionalProperties: false
+      properties:
+        applied_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        counted_at:
+          format: date-time
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/StocktakeItemDTO"
+          type:
+            - array
+            - "null"
+        location:
+          type: string
+        notes:
+          type: string
+        restaurant_id:
+          type: string
+        status:
+          type: string
+      required:
+        - id
+        - restaurant_id
+        - location
+        - status
+        - counted_at
+        - notes
+        - applied_at
+        - created_at
+        - items
+      type: object
+    StocktakeItemDTO:
+      additionalProperties: false
+      properties:
+        base_unit:
+          type: string
+        counted_qty:
+          type: string
+        discrepancy_qty:
+          type: string
+        expected_qty:
+          type: string
+        id:
+          type: string
+        ingredient_id:
+          type: string
+        ingredient_name:
+          type: string
+      required:
+        - id
+        - ingredient_id
+        - ingredient_name
+        - base_unit
+        - expected_qty
+        - counted_qty
+        - discrepancy_qty
+      type: object
+    SubmitAISyncOperationRequest:
+      additionalProperties: false
+      properties:
+        idempotency_key:
+          type: string
+        operation_type:
+          type: string
+        payload: {}
+        restaurant_id:
+          type: string
+      required:
+        - restaurant_id
+        - idempotency_key
+        - operation_type
+        - payload
+      type: object
+    SupplierDTO:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        created_at:
+          format: date-time
+          type: string
+        delivery_days:
+          items:
+            format: int32
+            maximum: 32767
+            minimum: -32768
+            type: integer
+          type:
+            - array
+            - "null"
+        delivery_fee_cents:
+          format: int64
+          type: integer
+        email:
+          type: string
+        free_delivery_threshold_cents:
+          format: int64
+          type:
+            - integer
+            - "null"
+        id:
+          type: string
+        lead_time_days:
+          format: int32
+          type: integer
+        min_order_cents:
+          format: int64
+          type: integer
+        name:
+          type: string
+        payment_terms:
+          type: string
+        phone:
+          type: string
+        restaurant_id:
+          type: string
+        tax_id:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - restaurant_id
+        - name
+        - tax_id
+        - email
+        - phone
+        - lead_time_days
+        - min_order_cents
+        - delivery_fee_cents
+        - free_delivery_threshold_cents
+        - delivery_days
+        - payment_terms
+        - active
+        - created_at
+        - updated_at
+      type: object
+    SupplierInputBody:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        delivery_days:
+          items:
+            format: int32
+            maximum: 32767
+            minimum: -32768
+            type: integer
+          type:
+            - array
+            - "null"
+        delivery_fee_cents:
+          format: int64
+          type: integer
+        email:
+          type: string
+        free_delivery_threshold_cents:
+          format: int64
+          type: integer
+        lead_time_days:
+          format: int32
+          type: integer
+        min_order_cents:
+          format: int64
+          type: integer
+        name:
+          type: string
+        payment_terms:
+          type: string
+        phone:
+          type: string
+        tax_id:
+          type: string
+      required:
+        - name
+      type: object
+    SupplierProductDTO:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        base_qty_per_pack:
+          type: string
+        catalog_product_id:
+          type:
+            - string
+            - "null"
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type: string
+        discount_bps:
+          format: int32
+          type: integer
+        id:
+          type: string
+        ingredient_id:
+          type:
+            - string
+            - "null"
+        ingredient_name:
+          type: string
+        pack_size:
+          type: string
+        pack_unit:
+          type: string
+        restaurant_id:
+          type: string
+        spec_grade:
+          type: string
+        storage_state:
+          type: string
+        supplier_id:
+          type: string
+        supplier_name:
+          type: string
+        supplier_sku:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        vat_rate_bps:
+          format: int32
+          type: integer
+        yield_bps_override:
+          format: int32
+          type:
+            - integer
+            - "null"
+      required:
+        - id
+        - restaurant_id
+        - supplier_id
+        - ingredient_id
+        - catalog_product_id
+        - supplier_sku
+        - description
+        - pack_size
+        - pack_unit
+        - base_qty_per_pack
+        - vat_rate_bps
+        - discount_bps
+        - yield_bps_override
+        - storage_state
+        - spec_grade
+        - active
+        - created_at
+        - updated_at
+      type: object
     TableDTO:
       additionalProperties: false
       properties:
@@ -5078,6 +6459,35 @@ components:
           type: string
       required:
         - table_id
+      type: object
+    UnitConversionDTO:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        factor:
+          type: string
+        from_unit:
+          type: string
+        id:
+          type: string
+        ingredient_id:
+          type:
+            - string
+            - "null"
+        restaurant_id:
+          type: string
+        to_unit:
+          type: string
+      required:
+        - id
+        - restaurant_id
+        - ingredient_id
+        - from_unit
+        - to_unit
+        - factor
+        - created_at
       type: object
     UpdateCategoryRequest:
       additionalProperties: false
@@ -5306,6 +6716,160 @@ info:
   version: 0.2.0
 openapi: 3.1.0
 paths:
+  /api/v1/ai-sync/operations:
+    post:
+      operationId: submitAISyncOperation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitAISyncOperationRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiSyncOperationDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Apply an approved, idempotent operational write from the local AI workstation
+      tags:
+        - ai-sync
+  /api/v1/ai-sync/snapshot:
+    get:
+      operationId: getAISyncSnapshot
+      parameters:
+        - explode: false
+          in: query
+          name: restaurantId
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: from
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: to
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiSyncSnapshotDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Cursor-tagged operational snapshot for the local AI workstation
+      tags:
+        - ai-sync
+  /api/v1/ai-sync/status:
+    get:
+      operationId: getAISyncStatus
+      parameters:
+        - explode: false
+          in: query
+          name: restaurantId
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiSyncStatusDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get sync cursors and recent AI-submitted operations
+      tags:
+        - ai-sync
+  /api/v1/analytics/views:
+    get:
+      operationId: listAnalyticsViews
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/AnalyticsViewSpec"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List approved read-only analytics.* SQL views
+      tags:
+        - analytics
+  /api/v1/analytics/views/{viewName}:
+    get:
+      operationId: queryAnalyticsView
+      parameters:
+        - in: path
+          name: viewName
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: restaurantId
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: from
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: to
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsViewQueryResponse"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Query an approved read-only analytics.* view scoped to authorized restaurants
+      tags:
+        - analytics
   /api/v1/auth/login:
     post:
       operationId: login
@@ -5643,6 +7207,53 @@ paths:
       summary: Record a full or partial refund against a payment, idempotent by key
       tags:
         - billing
+  /api/v1/catalog-products:
+    get:
+      operationId: listCatalogProducts
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/CatalogProductDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List canonical organization catalog products
+      tags:
+        - purchasing
+    post:
+      operationId: createCatalogProduct
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCatalogProductRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogProductDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a canonical catalog product
+      tags:
+        - purchasing
   /api/v1/categories/{categoryId}:
     delete:
       operationId: archiveCategory
@@ -7892,6 +9503,130 @@ paths:
       summary: Replace the lunch and dinner opening hours of a restaurant
       tags:
         - restaurants
+  /api/v1/restaurants/{restaurantId}/ingredients:
+    get:
+      operationId: listIngredients
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/IngredientDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List ingredients for a restaurant
+      tags:
+        - inventory
+    post:
+      operationId: createIngredient
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IngredientInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngredientDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create an ingredient
+      tags:
+        - inventory
+  /api/v1/restaurants/{restaurantId}/ingredients/{ingredientId}:
+    put:
+      operationId: updateIngredient
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: ingredientId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IngredientInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngredientDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update an ingredient
+      tags:
+        - inventory
+  /api/v1/restaurants/{restaurantId}/inventory:
+    get:
+      operationId: listInventoryPositions
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/InventoryPositionDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List current inventory positions by ingredient and location
+      tags:
+        - inventory
   /api/v1/restaurants/{restaurantId}/kds:
     get:
       operationId: getKdsSnapshot
@@ -8170,6 +9905,82 @@ paths:
       summary: Payment history for a restaurant
       tags:
         - billing
+  /api/v1/restaurants/{restaurantId}/price-history:
+    get:
+      operationId: listPriceHistory
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: ingredientId
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: supplierId
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/PriceHistoryDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List historical supplier price observations
+      tags:
+        - purchasing
+  /api/v1/restaurants/{restaurantId}/price-observations:
+    post:
+      operationId: createPriceObservation
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PriceObservationInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PriceHistoryDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Record an idempotent supplier price observation
+      tags:
+        - purchasing
   /api/v1/restaurants/{restaurantId}/print-jobs:
     get:
       operationId: listPrintJobs
@@ -8324,6 +10135,205 @@ paths:
       summary: Update prices for multiple products of a restaurant
       tags:
         - menus
+  /api/v1/restaurants/{restaurantId}/purchases:
+    get:
+      operationId: listPurchases
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/PurchaseRecordDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List purchase records
+      tags:
+        - purchasing
+    post:
+      operationId: createPurchase
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PurchaseCreateInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PurchaseRecordDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a purchase record; when received, atomically posts stock movements and price observations
+      tags:
+        - purchasing
+  /api/v1/restaurants/{restaurantId}/recipes:
+    get:
+      operationId: listRecipes
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/RecipeDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List recipes and version histories for a restaurant
+      tags:
+        - recipes
+    post:
+      operationId: createRecipe
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecipeRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a recipe with its initial effective-dated version
+      tags:
+        - recipes
+  /api/v1/restaurants/{restaurantId}/recipes/consumption:
+    get:
+      operationId: getRecipeConsumption
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: from
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: to
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/RecipeConsumptionDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Theoretical ingredient consumption computed from settled bills and effective-dated recipe versions
+      tags:
+        - recipes
+  /api/v1/restaurants/{restaurantId}/recipes/{recipeId}/versions:
+    post:
+      operationId: createRecipeVersion
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: recipeId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecipeVersionRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeVersionDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a new effective-dated recipe version without altering historical sales consumption
+      tags:
+        - recipes
   /api/v1/restaurants/{restaurantId}/refunds:
     get:
       operationId: listRefundHistory
@@ -8790,6 +10800,330 @@ paths:
       summary: Update Kitchen, Bar or Cashier receiving/printing settings
       tags:
         - printing
+  /api/v1/restaurants/{restaurantId}/stock-movements:
+    get:
+      operationId: listStockMovements
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: ingredientId
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: movementType
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/StockMovementDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List stock movement ledger entries
+      tags:
+        - inventory
+    post:
+      operationId: createStockMovement
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockMovementInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockMovementDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Record an idempotent stock movement and update inventory position
+      tags:
+        - inventory
+  /api/v1/restaurants/{restaurantId}/stocktakes:
+    get:
+      operationId: listStocktakes
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/StocktakeDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List stocktakes for a restaurant
+      tags:
+        - inventory
+    post:
+      operationId: createStocktake
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStocktakeRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StocktakeDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a draft stocktake capturing current expected quantities
+      tags:
+        - inventory
+  /api/v1/restaurants/{restaurantId}/stocktakes/{stocktakeId}/apply:
+    post:
+      operationId: applyStocktake
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: stocktakeId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StocktakeDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Apply a draft stocktake by creating idempotent adjustment movements
+      tags:
+        - inventory
+  /api/v1/restaurants/{restaurantId}/supplier-products:
+    get:
+      operationId: listSupplierProducts
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/SupplierProductDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List supplier product SKUs and package definitions
+      tags:
+        - purchasing
+    post:
+      operationId: createSupplierProduct
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSupplierProductRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierProductDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a supplier product SKU mapping
+      tags:
+        - purchasing
+  /api/v1/restaurants/{restaurantId}/suppliers:
+    get:
+      operationId: listSuppliers
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/SupplierDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List suppliers for a restaurant
+      tags:
+        - purchasing
+    post:
+      operationId: createSupplier
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupplierInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a supplier
+      tags:
+        - purchasing
+  /api/v1/restaurants/{restaurantId}/suppliers/{supplierId}:
+    put:
+      operationId: updateSupplier
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: supplierId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SupplierInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a supplier
+      tags:
+        - purchasing
   /api/v1/restaurants/{restaurantId}/takeaway-orders:
     post:
       operationId: createTakeawayOrder
@@ -8821,6 +11155,65 @@ paths:
       summary: Submit a takeaway order with a pickup number
       tags:
         - orders
+  /api/v1/restaurants/{restaurantId}/unit-conversions:
+    get:
+      operationId: listUnitConversions
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/UnitConversionDTO"
+                type:
+                  - array
+                  - "null"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List unit conversions for a restaurant
+      tags:
+        - inventory
+    post:
+      operationId: createUnitConversion
+      parameters:
+        - in: path
+          name: restaurantId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUnitConversionRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnitConversionDTO"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a unit conversion rule
+      tags:
+        - inventory
   /api/v1/restaurants/{restaurantId}/verify-admin-pin:
     post:
       operationId: verifyAdminPin
